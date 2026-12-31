@@ -655,6 +655,11 @@ await checkAsync('底部 tabBar 为四模块（知识库/实验/文献速递/我
   assert.ok(paths.includes('pages/chat/chat') && paths.includes('pages/quiz/quiz'));
   assert.ok(paths.includes('pages/exp-detail/exp-detail') && paths.includes('pages/schedule-add/schedule-add'));
   assert.equal(paths[0], 'pages/kb/kb');
+  // 所有页面标题统一为「MED小屋」，窗口/浏览器标签/顶部标题不随模块切换变化
+  for (const p of pages.pages) {
+    assert.equal(p.style && p.style.navigationBarTitleText, 'MED小屋', p.path + ' 的 navigationBarTitleText 应为 MED小屋');
+  }
+  assert.equal(pages.globalStyle.navigationBarTitleText, 'MED小屋');
 });
 
 // ---------- 11. 桌面端自动更新（desktop/updater.cjs） ----------

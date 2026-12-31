@@ -2,39 +2,57 @@
   "pages": [
     {
       "path": "pages/kb/kb",
-      "style": { "navigationBarTitleText": "知识库" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/exp/exp",
-      "style": { "navigationBarTitleText": "实验" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/lit/lit",
-      "style": { "navigationBarTitleText": "文献速递" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/me/me",
-      "style": { "navigationBarTitleText": "我的" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/chat/chat",
-      "style": { "navigationBarTitleText": "MED小屋 · 问答" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/quiz/quiz",
-      "style": { "navigationBarTitleText": "刷题小游戏" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/settings/settings",
-      "style": { "navigationBarTitleText": "设置" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/exp-detail/exp-detail",
-      "style": { "navigationBarTitleText": "实验详情" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     },
     {
       "path": "pages/schedule-add/schedule-add",
-      "style": { "navigationBarTitleText": "安排实验日程" }
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     }
   ],
   "tabBar": {
@@ -43,10 +61,30 @@
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [
-      { "pagePath": "pages/kb/kb", "text": "知识库", "iconPath": "static/tabbar/kb.png", "selectedIconPath": "static/tabbar/kb-active.png" },
-      { "pagePath": "pages/exp/exp", "text": "实验", "iconPath": "static/tabbar/exp.png", "selectedIconPath": "static/tabbar/exp-active.png" },
-      { "pagePath": "pages/lit/lit", "text": "文献速递", "iconPath": "static/tabbar/lit.png", "selectedIconPath": "static/tabbar/lit-active.png" },
-      { "pagePath": "pages/me/me", "text": "我的", "iconPath": "static/tabbar/me.png", "selectedIconPath": "static/tabbar/me-active.png" }
+      {
+        "pagePath": "pages/kb/kb",
+        "text": "知识库",
+        "iconPath": "static/tabbar/kb.png",
+        "selectedIconPath": "static/tabbar/kb-active.png"
+      },
+      {
+        "pagePath": "pages/exp/exp",
+        "text": "实验",
+        "iconPath": "static/tabbar/exp.png",
+        "selectedIconPath": "static/tabbar/exp-active.png"
+      },
+      {
+        "pagePath": "pages/lit/lit",
+        "text": "文献速递",
+        "iconPath": "static/tabbar/lit.png",
+        "selectedIconPath": "static/tabbar/lit-active.png"
+      },
+      {
+        "pagePath": "pages/me/me",
+        "text": "我的",
+        "iconPath": "static/tabbar/me.png",
+        "selectedIconPath": "static/tabbar/me-active.png"
+      }
     ]
   },
   "globalStyle": {

@@ -354,6 +354,9 @@ async function createWindow() {
     },
   });
   mainWindow.setMenuBarVisibility(false);
+  // 窗口标题始终显示应用名「MED小屋」，不随页面切换（页面标题同样已统一为 MED小屋）
+  mainWindow.on('page-title-updated', (e) => { e.preventDefault(); });
+  mainWindow.setTitle('MED小屋');
 
   // 站外链接（文献原文、Sci-Hub 提示里的网址等）交给系统浏览器，不在应用窗口里跳走
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
