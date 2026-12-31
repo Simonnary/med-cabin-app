@@ -183,11 +183,12 @@ check('云端教材 59 本、片段总数与问答范围', () => {
   assert.equal(opts[0].id, '');
   assert.ok(opts.length >= 60);
 });
-check('hasApiKey 判定逻辑', () => {
+check('hasApiKey 判定逻辑（APP 端只认自备 API Key）', () => {
   assert.equal(query.hasApiKey({ provider: 'ark', apiKey: '' }), false);
   assert.equal(query.hasApiKey({ provider: 'ark', apiKey: 'sk-x' }), true);
-  assert.equal(query.hasApiKey({ provider: 'cloudbase' }), true);
-  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true }), true);
+  // 小程序的「成长计划」免 Key 通道与云端代理 medAi 在 APP 端都不可用，不算已配置
+  assert.equal(query.hasApiKey({ provider: 'cloudbase' }), false);
+  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true }), false);
 });
 check('features 为完整 AI 版（full）', () => {
   assert.equal(features.MODE, 'full');
@@ -314,6 +315,49 @@ await checkAsync('removeDoc 删除资料与片段', async () => {
   library.removeDoc(importedDoc.id);
   assert.equal(store.getDoc(importedDoc.id), null);
   assert.equal(store.getChunks(importedDoc.id).length, 0);
+});
+
+// ---------- 9. APP 环境适配：AI 服务商 / 报错翻译 / 文献缓存 ----------
+group('platform/app-env 与 services/literature');
+const appEnv = await import('../src/platform/app-env.js');
+const litSvc = await import('../src/services/literature.js');
+check('appProviders 过滤掉仅小程序可用的成长计划', () => {
+  const ids = appEnv.appProviders([{ id: 'cloudbase' }, { id: 'ark' }, { id: 'deepseek' }]).map((p) => p.id);
+  assert.deepEqual(ids, ['ark', 'deepseek']);
+  assert.equal(appEnv.hasWechatCloudAI(), false);
+});
+check('normalizeAppSettings 把成长计划 / 云端代理迁移成可用的直连配置', () => {
+  store.saveSettings({ provider: 'cloudbase', model: 'deepseek-v4.1-flash', cloudProxy: true });
+  assert.equal(appEnv.normalizeAppSettings(), true);
+  const s = store.getSettings();
+  assert.equal(s.provider, 'ark');
+  assert.equal(s.model, 'doubao-seed-evolving');
+  assert.equal(s.cloudProxy, false);
+  assert.equal(appEnv.normalizeAppSettings(), false); // 幂等
+});
+check('friendlyAiError 把小程序专属报错翻成 APP 能照做的提示', () => {
+  const a = query.friendlyAiError(new Error('当前微信基础库不支持云开发 AI，请升级微信版本或切换到其他服务商'));
+  assert.ok(a.includes('AI 模型设置') && a.includes('成长计划'), a);
+  const b = query.friendlyAiError(new Error('请先在「我的 → AI 模型设置」中填写 API Key'));
+  assert.ok(b.includes('API Key'), b);
+  const c = query.friendlyAiError(new Error('云函数调用失败：xxx'));
+  assert.ok(c.includes('云端代理'), c);
+  assert.equal(query.friendlyAiError(new Error('其他错误')), '其他错误');
+});
+check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判定 / 翻译开关', () => {
+  litSvc.saveZhCache({ '111': '高血压新指南' });
+  assert.equal(litSvc.loadZhCache()['111'], '高血压新指南');
+  litSvc.saveCache({ list: [{ pmid: '111', title: 'T', journal: 'J', metricsStatus: 'ok', casLabel: '1区', ifLabel: 'IF 10' }], keyword: 'hypertension', days: 30, casFilter: 'all', ifMinFilter: 'all', updatedAt: '10:00' });
+  const c = litSvc.loadCache();
+  assert.equal(c.keyword, 'hypertension');
+  assert.equal(c.list.length, 1);
+  assert.equal(c.list[0].metricsStatus, 'ok');
+  assert.equal(litSvc.needsAutoRefresh(c), false); // 刚保存，不用自动刷新
+  assert.equal(litSvc.needsAutoRefresh(Object.assign({}, c, { lastFetchedAt: Date.now() - 25 * 3600 * 1000 })), true);
+  assert.equal(litSvc.needsAutoRefresh(Object.assign({}, c, { list: [{ pmid: '1', metricsStatus: 'loading' }] })), true);
+  assert.equal(litSvc.needsAutoRefresh(null), false);
+  assert.equal(litSvc.canTranslate({ apiKey: '' }), false);
+  assert.equal(litSvc.canTranslate({ apiKey: 'sk-x' }), true);
 });
 
 // ---------- 汇总 ----------

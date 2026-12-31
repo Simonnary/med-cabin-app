@@ -46,11 +46,25 @@ export function localScopeChunks(scopeDocId) {
   }));
 }
 
+// APP 端只支持「自备 API Key 直连」：小程序的成长计划免 Key 通道（wx.cloud.extend.AI）
+// 与云端代理 medAi 在网页 / 桌面 / 安卓端都不可用，所以只认 apiKey。
 export function hasApiKey(settings) {
-  const provider = llm.getProvider(settings.provider);
-  if (provider.noKey) return true;
-  if (settings.cloudProxy) return true;
-  return !!(settings.apiKey && String(settings.apiKey).trim());
+  return !!(settings && settings.apiKey && String(settings.apiKey).trim());
+}
+
+// 把大模型调用失败翻译成 APP 用户能照着做的提示
+export function friendlyAiError(err) {
+  const msg = String((err && err.message) || err || '');
+  if (/云开发 AI|微信基础库|wx\.cloud\.extend|成长计划/.test(msg)) {
+    return '当前端不支持微信「成长计划」免 Key 模型：请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱，填入自己的 API Key';
+  }
+  if (/填写 API Key|API Key/.test(msg) && /设置|我的/.test(msg)) {
+    return '还没有配置大模型 API Key：请到「我的 → 设置 → AI 模型设置」填入自己的 API Key 后再提问';
+  }
+  if (/云函数/.test(msg)) {
+    return '云端代理在 APP 端不可用：请到「我的 → 设置 → AI 模型设置」填入自己的 API Key 直连';
+  }
+  return msg || '请求失败，请稍后重试';
 }
 
 // 返回 { ok, answer, citations, parsed, noAnswer, mode, outline, model, engine, error }
@@ -111,12 +125,17 @@ export async function askQuestion(opts) {
   const catalogChunks = isCloudScope ? ranked.map((r) => r.chunk) : localChunks;
   const catalog = mode === 'outline' ? mindmap.catalogFromChunks(catalogChunks) : [];
 
-  const res = await llm.chat({
-    settings: settings,
-    messages: qa.buildMessages(question, ranked, { mode: mode, catalog: catalog }),
-    json: true,
-    timeout: model === 'deepseek-reasoner' ? 180000 : 90000,
-  });
+  let res;
+  try {
+    res = await llm.chat({
+      settings: settings,
+      messages: qa.buildMessages(question, ranked, { mode: mode, catalog: catalog }),
+      json: true,
+      timeout: model === 'deepseek-reasoner' ? 180000 : 90000,
+    });
+  } catch (e) {
+    throw new Error(friendlyAiError(e));
+  }
 
   const parsed = qa.parseAnswer(res.content, ranked, { mode: mode });
   let outline = parsed.outline;

@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.0.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.0.apk`（约 270 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.1.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.1.apk`（约 280 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
-> 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 文献速递打开即用**；**AI 问答、标题翻译需要你自己的大模型 API Key**（`我的 → 设置 → AI 模型设置`，火山方舟或 DeepSeek 均可）。
+> 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读需要你自己的大模型 API Key**（`我的 → 设置 → AI 模型设置`，火山方舟或 DeepSeek 均可）。
+
+**v0.1.1 更新**：① 修复电脑端 APP 提问报「当前微信基础库不支持云开发 AI」——APP 端设置页只保留可用的服务商（火山方舟 / 智谱 / DeepSeek / 自定义），旧版本存下的「成长计划 / 云端代理」设置启动时自动迁移为火山方舟直连，问答页与文献页未配置 Key 时会提示并直达设置；② 文献速递对齐小程序完整功能：独立「↻ 刷新最新」按钮与每日自动刷新、标题中文翻译（带本地缓存）、AI 中文亮点解读、时间/中科院分区/影响因子筛选与当前筛选摘要、检索结果缓存、右上角「!」开放获取信息弹层、「加入知识库」三级链路（OA PDF 转存 → OA 全文 → 题录摘要）、「复制 PMID 链接」。
 
 ---
 
@@ -28,9 +30,9 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | 问答 | `src/pages/chat/chat.vue` | 选择检索范围（全部知识库 / 59 本云端教材 / 我的资料）；云端教材 + 本地资料库合并检索；调用大模型（火山方舟 / 智谱 / DeepSeek / 自定义 OpenAI 兼容接口）；回答附引用原文——云端教材为**原 PDF 对应页的直接截图**，本地资料为上传原图或原文片段；思维导图大纲；本机问答历史 |
 | 知识库 | `src/pages/kb/kb.vue` | 云端教材 59 本（约 9.6 万个原文片段）浏览、搜索、直接问答；「我的资料库」上传 PDF / Word(docx) / 文本(txt、md) / 图片（jpg、png、webp，单文件 ≤ 100MB），本地解析切片、删除 |
 | 刷题 | `src/pages/quiz/quiz.vue` | 刷题模式（点选项先高亮，点「确认提交」判分）/ 考试模式（点选项立即判分）；6 个题源：云端教材（预生成题库）、医学题库（预生成题库）、内置课本（261 要点）、我的资料库、错题复习、我的收藏；30s 倒计时、🔥 连击、战绩（局数 / 最高连击 / 打卡天数 / 总正确率）；错题本（答对 2 次移出）与收藏 |
-| 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）；标题中文翻译（需 AI Key）；中科院分区、影响因子展示与筛选（EasyScholar）；「! 开放获取信息」弹层（OA 候选链接、复制 DOI、Sci-Hub 网址提示）；「加入知识库」把题录 + 摘要存入个人资料库 |
+| 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
 | 我的 | `src/pages/me/me.vue` | 数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型 |
-| 设置 | `src/pages/settings/settings.vue` | AI 模型（服务商、模型 ID、API Key、自定义 Base URL、云端代理开关）；云端接入（CloudBase 环境 ID / 网关 / Publishable Key，测试连接）；期刊指标 EasyScholar SecretKey |
+| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、自定义 Base URL、保存、测试连接）；云端接入（CloudBase 环境 ID / 网关 / Publishable Key，测试连接）；期刊指标 EasyScholar SecretKey |
 
 ---
 
@@ -48,7 +50,8 @@ med-cabin-app/
 │  │  ├─ storage.js            # wx.getStorageSync / setStorageSync（localStorage 前缀 medwx:）
 │  │  ├─ cloud.js              # CloudBase HTTP API 客户端（网关 + Bearer 密钥）
 │  │  ├─ wx-shim.js            # 注入 globalThis.wx（request / cloud.callFunction / cloud.downloadFile / 文件系统 / storage / toast …）
-│  │  └─ boot.js               # 启动：先装 shim，再 hydrate 虚拟文件系统
+│  │  ├─ app-env.js            # APP 端环境适配：过滤仅小程序可用的 AI 服务商，启动时迁移旧设置（成长计划 → 火山方舟直连）
+│  │  └─ boot.js               # 启动：先装 shim，再迁移旧设置，再 hydrate 虚拟文件系统
 │  ├─ services/                # 与界面无关的业务服务
 │  │  ├─ query.js              # 问答：范围 → 检索 → 组装 prompt → 解析回答 → 引用页图解析
 │  │  ├─ library.js            # 资料导入（选文件、解析、切片、落盘）、删除、用量
@@ -100,7 +103,7 @@ npx --yes --package @cloudbase/cli@3.10.1 tcb hosting deploy ./dist/build/h5 -e 
 # 构建 App 资源（产物 dist/build/app，由 HBuilderX / uni-app 原生打包）
 npm run build:app
 
-# 运行 Node 离线回归测试（27 项）
+# 运行 Node 离线回归测试（31 项）
 npm test
 ```
 
@@ -111,7 +114,7 @@ npm run build:h5                # 先生成 dist/build/h5
 cd desktop
 npm install                     # 国内网络：npm install --registry=https://registry.npmmirror.com
                                 # 若 Electron 二进制下载慢：$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
-npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.0.zip
+npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.1.zip
 npm start                       # 可选：不打包，直接起 Electron 看效果
 ```
 
@@ -122,7 +125,7 @@ npm start                       # 可选：不打包，直接起 Electron 看效
 
 ```powershell
 npm run build:h5                # 先生成 dist/build/h5
-pwsh -File android/build.ps1    # 可加 -Version 0.1.0
+pwsh -File android/build.ps1    # 可加 -Version 0.1.1
 ```
 
 - 依赖（二选一）：设置 `JAVA_HOME`（JDK 17）与 `ANDROID_HOME`（含 `build-tools\34.0.0` 和任一 `platforms\android-3x`）；或把它们放到**仓库父目录**的 `.toolchain\jdk17\jdk-17.x\` 与 `.toolchain\android-sdk\`（脚本会自动找）。
@@ -174,8 +177,8 @@ pwsh -File android/build.ps1    # 可加 -Version 0.1.0
 ## 已知限制 / 后续待办
 
 - **App 原生文件选择**：`services/library.js` 的 `pickFile()` 目前在 H5 用 `uni.chooseFile`；App 原生端需接入 `plus.io` / 原生文件选择器（当前提示「当前端暂不支持选择文件」）。
-- **AI 问答需要用户自己的模型 Key**：网页 / APP 端知识库问答依赖「设置 → AI 模型设置」里填的服务商 Key（未填会弹「还没有配置 AI 模型」）；云端代理 `medAi` 未对匿名开放。
-- **`wx.cloud.extend.AI` 免 Key 通道**：App 不支持，设置页已提示。
+- **AI 问答需要用户自己的模型 Key**：网页 / APP 端知识库问答依赖「设置 → AI 模型设置」里填的服务商 Key（未填会在问答页、文献页顶部提示并给出「去设置」入口）；云端代理 `medAi` 未对匿名开放。
+- **`wx.cloud.extend.AI` 免 Key 通道（成长计划）仅微信小程序可用**：APP 端设置页已不再列出该服务商与云端代理开关；旧版本存下的相关设置会在启动时自动迁移为「火山方舟（豆包）+ `doubao-seed-evolving`」直连，填入自己的 API Key 即可使用。
 - **历史记录 / 资料库仅本机**：未做跨设备同步。
 - **网页版匿名调用 `medImport`**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
 - **桌面端 / 安卓端都是「壳 + 同一套 H5」**：界面与能力与网页版完全一致；桌面端只打包了 Windows x64 便携版（无安装器、无自动更新、未做代码签名，SmartScreen 会提示）；安卓端用的是 debug 证书签名的调试包（可安装，但不适合直接上架应用商店），**尚未在真机 / 模拟器上实测**（构建环境无 Android 设备，仅验证了 APK 结构、签名、资源与静态资源条目）。

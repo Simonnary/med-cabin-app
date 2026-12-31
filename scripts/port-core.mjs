@@ -36,6 +36,7 @@ const UTILS = [
   'journal-rank.js',
   'literature-oa.js',
   'literature-kb.js',
+  'cloud-import.js',
   'mindmap.js',
   'features.js',
 ];

@@ -3,7 +3,8 @@
     <!-- ============ AI 模型设置 ============ -->
     <view class="card">
       <view class="title">AI 模型设置</view>
-      <view class="sub">知识库问答、AI 标题翻译、AI 出题都使用这里配置的大模型</view>
+      <view class="sub">知识库问答、AI 标题翻译、AI 文献解读都使用这里配置的大模型</view>
+      <view class="warn-tip">网页 / 桌面 / 安卓端需要填写你自己的 API Key（选火山方舟 / DeepSeek / 智谱均可）；刷题、教材知识库、文献检索不需要 Key。</view>
 
       <view class="field-label">服务商</view>
       <picker :range="providerNames" :value="providerIndex" @change="onProviderChange">
@@ -24,20 +25,8 @@
         <input class="input" v-model="baseUrl" placeholder="https://api.siliconflow.cn/v1" />
       </template>
 
-      <template v-if="!curProvider.noKey || cloudProxy">
-        <view class="field-label">API Key</view>
-        <input class="input" v-model="apiKey" password placeholder="粘贴服务商的 API Key" />
-      </template>
-
-      <view class="row between switch-row" v-if="curProvider.id === 'ark'">
-        <view class="grow">
-          <view class="switch-title">云端代理（medAi 云函数）</view>
-          <view class="muted">开启后手机端不直接使用 API Key；需云环境允许调用 medAi</view>
-        </view>
-        <switch :checked="cloudProxy" @change="onCloudProxyChange" />
-      </view>
-
-      <view v-if="curProvider.id === 'cloudbase'" class="warn-tip">APP 端暂不支持「成长计划免 Key」通道（依赖微信基础库 wx.cloud.extend.AI），请选择火山方舟 / 智谱 / DeepSeek 等其他服务商。</view>
+      <view class="field-label">API Key</view>
+      <input class="input" v-model="apiKey" password placeholder="粘贴服务商的 API Key" />
 
       <view class="row btn-row">
         <view class="btn btn-primary" @click="saveModel">保存</view>
@@ -87,13 +76,14 @@ import store from '../../core/utils/store.js';
 import llm from '../../core/utils/llm.js';
 import journalRank from '../../core/utils/journal-rank.js';
 import { getCloudConfig, setCloudConfig, callFunction } from '../../platform/cloud.js';
+import { appProviders } from '../../platform/app-env.js';
 
-const PROVIDERS = llm.PROVIDERS;
+// APP 端只列可用服务商：「腾讯云 CloudBase（成长计划）」依赖微信基础库，已在 APP 端移除
+const PROVIDERS = appProviders(llm.PROVIDERS);
 const providerId = ref('ark');
 const model = ref('');
 const baseUrl = ref('');
 const apiKey = ref('');
-const cloudProxy = ref(false);
 const testing = ref(false);
 
 const cloudCfg = ref({ envId: '', gateway: '', apiKey: '' });
@@ -113,11 +103,11 @@ const curProvider = computed(() => PROVIDERS.find((p) => p.id === providerId.val
 
 function loadFromSettings() {
   const s = store.getSettings();
-  providerId.value = s.provider || 'ark';
-  model.value = llm.resolveModel(s) || '';
+  const usable = PROVIDERS.some((p) => p.id === s.provider);
+  providerId.value = usable ? s.provider : 'ark';
+  model.value = llm.resolveModel(usable ? s : { provider: providerId.value }) || '';
   baseUrl.value = s.baseUrl || '';
-  apiKey.value = (s.keys && s.keys[providerId.value]) || s.apiKey || '';
-  cloudProxy.value = !!s.cloudProxy;
+  apiKey.value = (s.keys && s.keys[providerId.value]) || (usable ? s.apiKey : '') || '';
 }
 
 function onProviderChange(e) {
@@ -132,21 +122,17 @@ function onProviderChange(e) {
   if (p.custom) baseUrl.value = s.baseUrl || '';
 }
 
-function onCloudProxyChange(e) {
-  cloudProxy.value = !!e.detail.value;
-}
-
 function saveModel() {
   const p = curProvider.value;
   const payload = {
     provider: p.id,
     model: String(model.value || '').trim(),
     apiKey: apiKey.value,
-    cloudProxy: cloudProxy.value,
+    cloudProxy: false,
   };
   if (p.custom) payload.baseUrl = String(baseUrl.value || '').trim();
   if (!payload.model) { uni.showToast({ title: '请填写模型 ID', icon: 'none' }); return; }
-  if (!p.noKey && !payload.cloudProxy && !String(payload.apiKey || '').trim()) {
+  if (!String(payload.apiKey || '').trim()) {
     uni.showToast({ title: '请填写 API Key', icon: 'none' });
     return;
   }
@@ -167,7 +153,7 @@ async function testModel() {
       provider: providerId.value,
       model: model.value,
       apiKey: apiKey.value,
-      cloudProxy: cloudProxy.value,
+      cloudProxy: false,
       baseUrl: baseUrl.value,
     }));
     uni.showToast({ title: '连接成功：' + ((res && res.content) || 'OK'), icon: 'none' });

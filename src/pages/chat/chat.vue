@@ -19,6 +19,10 @@
     <view v-if="!messages.length" class="card welcome">
       <view class="welcome-title">MED小屋 · 医学知识库问答</view>
       <view class="welcome-sub">已接入 59 本云端医学教材（约 9.6 万个原文片段）与你的个人资料库，回答会附上<text class="strong">原文件对应页的直接截图</text>。</view>
+      <view v-if="!hasKey" class="need-key" @click="goSettings">
+        <view class="need-key-title">还没有配置 AI 模型 · 点这里去设置 →</view>
+        <view class="need-key-sub">网页 / 桌面 / 安卓端的问答需要你自己的大模型 API Key：在「我的 → 设置 → AI 模型设置」选火山方舟 / DeepSeek / 智谱，粘贴 Key 保存即可（刷题、教材知识库、文献速递不需要 Key）。</view>
+      </view>
       <view class="sugs">
         <view class="sug" v-for="s in suggestions" :key="s" @click="askSuggestion(s)">{{ s }}</view>
       </view>
@@ -37,6 +41,7 @@
         <view v-else-if="m.error" class="err-row">
           <text>{{ m.error }}</text>
           <text class="link retry" @click="retryMessage(mi)">重试</text>
+          <text v-if="m.needSettings" class="link retry" @click="goSettings">去设置</text>
         </view>
         <template v-else>
           <view class="a-text">
@@ -104,6 +109,7 @@ function splitLines(text) {
 const messages = ref([]);
 const inputValue = ref('');
 const loading = ref(false);
+const hasKey = ref(true);
 const scopeDocId = ref('');
 const scopeIndex = ref(0);
 const scopeOptions = ref([{ id: '', name: '全部知识库', desc: '' }]);
@@ -208,12 +214,20 @@ function onCiteTap(mi, ci) {
   });
 }
 
+function goSettings() {
+  uni.navigateTo({ url: '/pages/settings/settings' });
+}
+
+function needSettingsFor(msg) {
+  return /API Key|AI 模型|服务商|去.*设置/.test(String(msg || ''));
+}
+
 function promptKey() {
   uni.showModal({
     title: '还没有配置 AI 模型',
-    content: '知识库问答需要调用大模型。请到「我的 → 设置」选择服务商并填写 API Key（智谱 GLM-4.7-Flash / 火山方舟豆包 / DeepSeek 均可）。',
+    content: '知识库问答需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择服务商并填写你自己的 API Key（火山方舟豆包 / DeepSeek / 智谱 GLM 均可）。刷题、教材知识库、文献速递不需要 Key。',
     confirmText: '去设置',
-    success: (res) => { if (res.confirm) uni.navigateTo({ url: '/pages/settings/settings' }); },
+    success: (res) => { if (res.confirm) goSettings(); },
   });
 }
 
@@ -248,6 +262,7 @@ async function sendQuestion(question, existingId) {
     if (!res.ok) {
       cur.loading = false;
       cur.error = res.error || '问答失败，请重试';
+      cur.needSettings = needSettingsFor(cur.error);
     } else {
       const docs = query.docsMap();
       cur.loading = false;
@@ -265,7 +280,8 @@ async function sendQuestion(question, existingId) {
     const cur = messages.value[idx];
     if (cur) {
       cur.loading = false;
-      cur.error = (e && e.message) || '请求失败，请重试';
+      cur.error = query.friendlyAiError(e);
+      cur.needSettings = needSettingsFor(cur.error);
     }
   } finally {
     loading.value = false;
@@ -316,6 +332,7 @@ onShow(async () => {
   }
   refreshScope();
   loadHistory();
+  hasKey.value = query.hasApiKey(store.getSettings());
 });
 </script>
 
@@ -332,6 +349,9 @@ onShow(async () => {
 .welcome-sub { margin-top: 12rpx; color: #6b7280; font-size: 26rpx; line-height: 1.6; }
 .welcome-sub .strong { color: #5b5bd6; font-weight: 600; }
 .sugs { margin-top: 24rpx; display: flex; flex-direction: column; gap: 14rpx; }
+.need-key { margin-top: 22rpx; background: #fff7e8; border: 1rpx solid #ffe2b8; border-radius: 18rpx; padding: 20rpx 22rpx; }
+.need-key-title { font-size: 28rpx; font-weight: 600; color: #b26a00; }
+.need-key-sub { margin-top: 8rpx; font-size: 24rpx; line-height: 1.6; color: #8a5a10; }
 .sug { background: #f4f5ff; color: #4a4ab8; border-radius: 16rpx; padding: 18rpx 22rpx; font-size: 26rpx; }
 .msg { margin-bottom: 24rpx; }
 .q-row { display: flex; justify-content: flex-end; margin-bottom: 12rpx; }
