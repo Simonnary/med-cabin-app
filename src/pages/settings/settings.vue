@@ -130,8 +130,15 @@
     <!-- ============ 桌面端更新（仅 Windows 桌面端显示） ============ -->
     <view class="card" v-if="desktopBridge">
       <view class="title">桌面端更新</view>
-      <view class="sub">启动时自动检查新版本，也可在这里手动检查并安装；下载完成后重启即可生效</view>
+      <view class="sub">可在这里手动检查更新；开启「自动更新」后，每次发现可用更新都会弹窗提示并在后台自动下载，下载完成后提示重启安装</view>
       <view class="muted tip">当前版本：v{{ desktopVersion || '—' }}</view>
+      <view class="switch-row upd-auto-row">
+        <view class="grow">
+          <view class="switch-title">自动更新</view>
+          <view class="muted">开启后每次启动（及运行中每 6 小时）自动检查新版本，发现新版本会弹窗提示并自动下载；关闭后仅可手动检查更新。</view>
+        </view>
+        <switch :checked="desktopAutoUpdate" color="#5b5bd6" @change="onAutoUpdateChange" />
+      </view>
       <view class="muted tip" v-if="desktopMsg">{{ desktopMsg }}</view>
       <view class="upd-notes" v-if="desktopInfo && desktopInfo.available && desktopInfo.notes">{{ desktopInfo.notes }}</view>
       <view class="row btn-row">
@@ -357,6 +364,7 @@ function clearEs() {
 // 桌面端（Electron）更新桥由 desktop/preload.js 注入；H5 / 安卓版不显示这张卡片
 const desktopBridge = (typeof window !== 'undefined' && window.medDesktopUpdate) ? window.medDesktopUpdate : null;
 const desktopVersion = ref('');
+const desktopAutoUpdate = ref(true);
 const desktopChecking = ref(false);
 const desktopInstalling = ref(false);
 const desktopInfo = ref(null);
@@ -367,7 +375,27 @@ async function initDesktopUpdate() {
   try {
     const r = await desktopBridge.getVersion();
     desktopVersion.value = (r && r.version) || '';
+    if (typeof desktopBridge.getAutoUpdate === 'function') {
+      const a = await desktopBridge.getAutoUpdate();
+      desktopAutoUpdate.value = !!(a && a.enabled);
+    }
   } catch (e) { /* ignore */ }
+}
+
+function onAutoUpdateChange(e) {
+  const on = !!(e && e.detail && e.detail.value);
+  desktopAutoUpdate.value = on;
+  if (!desktopBridge || typeof desktopBridge.setAutoUpdate !== 'function') return;
+  Promise.resolve(desktopBridge.setAutoUpdate(on)).then((r) => {
+    if (r && r.ok === false) throw new Error(r.error || '设置失败');
+    uni.showToast({ title: on ? '已开启自动更新' : '已关闭自动更新', icon: 'none' });
+    desktopMsg.value = on
+      ? '已开启自动更新：发现新版本会弹窗提示并自动下载，下载完成后提示重启安装'
+      : '已关闭自动更新：需要时请手动点击「检查更新」';
+  }).catch(() => {
+    desktopAutoUpdate.value = !on;
+    uni.showToast({ title: '设置失败，请重试', icon: 'none' });
+  });
 }
 
 async function checkDesktopUpdate() {
@@ -566,6 +594,7 @@ onUnmounted(() => {
 .switch-row { display: flex; align-items: center; margin-top: 20rpx; gap: 16rpx; }
 .proxy-box { margin-top: 20rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #f7f7ff; border: 1rpx solid #e4e4fb; }
 .proxy-box .switch-row { margin-top: 0; }
+.upd-auto-row { margin-top: 16rpx; padding: 16rpx 18rpx; border-radius: 16rpx; background: #f7f8fb; border: 1rpx solid #e8eaf2; }
 .guest-free-box { margin-top: 20rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #eefaf4; border: 1rpx solid #bfe8d5; }
 .guest-free-title { font-size: 28rpx; font-weight: 600; color: #0e7c66; margin-bottom: 8rpx; }
 .guide-box { margin-top: 22rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #f7f8fb; border: 1rpx solid #e8eaf2; }

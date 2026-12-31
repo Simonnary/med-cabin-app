@@ -109,6 +109,27 @@ function saveUpdateState(patch) {
   } catch (e) { /* ignore */ }
 }
 
+// 自动更新开关（默认开启）：开启时每次启动（及运行中每 6 小时）自动检查，
+// 发现新版本先弹窗提示并在后台自动下载，下载完成后提示重启；关闭后只能手动检查更新。
+function autoUpdateEnabled() {
+  const st = loadUpdateState();
+  return st.autoUpdate !== false;
+}
+
+function persistPendingUpdate(prepared) {
+  saveUpdateState({ pendingUpdate: prepared || null });
+}
+
+function restorePendingUpdate() {
+  const st = loadUpdateState();
+  const p = st.pendingUpdate;
+  if (p && p.stagingDir && fs.existsSync(p.stagingDir)) {
+    pendingUpdate = p;
+  } else if (p) {
+    saveUpdateState({ pendingUpdate: null });
+  }
+}
+
 async function checkForUpdates() {
   const info = await updater.checkForUpdate({
     currentVersion: appVersion(),
@@ -119,35 +140,36 @@ async function checkForUpdates() {
   return info;
 }
 
-// 启动自动检查发现新版本时的原生弹窗；选「稍后」会记住该版本，下次启动不再重复打扰（手动检查不受影响）
-async function promptAndInstall(info) {
+// 开启「自动更新」时发现新版本：先弹窗告知（不阻塞），同时后台自动下载；下载完成后提示重启
+async function startAutoUpdate(info) {
   const lines = [];
-  lines.push('当前版本 v' + info.current + '，最新版本 v' + info.latest + '。');
-  if (info.size) lines.push('安装包约 ' + (info.size / 1024 / 1024).toFixed(1) + ' MB。');
-  if (info.notes) lines.push('', info.notes.length > 500 ? info.notes.slice(0, 500) + '…' : info.notes);
-  lines.push('', '是否现在下载并更新？下载完成后会提示重启应用以完成安装。');
-  const r = await dialog.showMessageBox(mainWindow, {
+  lines.push('当前版本 v' + info.current + ' → 新版本 v' + info.latest + (info.size ? '（约 ' + (info.size / 1024 / 1024).toFixed(1) + ' MB）' : ''));
+  if (info.notes) lines.push('', info.notes.length > 400 ? info.notes.slice(0, 400) + '…' : info.notes);
+  lines.push('', '已开启「自动更新」，正在后台下载安装包，下载完成后会提示重启安装。');
+  const noticePromise = dialog.showMessageBox(mainWindow, {
     type: 'info',
     title: '发现新版本',
     message: '发现新版本 v' + info.latest,
     detail: lines.join('\n'),
-    buttons: ['稍后', '立即更新'],
-    defaultId: 1,
-    cancelId: 0,
+    buttons: ['后台下载'],
     noLink: true,
   });
-  if (r.response !== 1) {
-    saveUpdateState({ skippedVersion: info.latest });
-    return { ok: true, skipped: true };
-  }
-  return downloadAndApply(info);
+  return downloadAndApply(info, { noticePromise: noticePromise });
 }
 
-async function downloadAndApply(info) {
+async function downloadAndApply(info, opts) {
   if (updateBusy) return { ok: false, error: '正在更新中，请稍候' };
   if (!info || !info.available) return { ok: false, error: '当前已是最新版本' };
   updateBusy = true;
   const win = mainWindow;
+  let noticeDone = false;
+  const noticePromise = opts && opts.noticePromise;
+  const waitNotice = async () => {
+    if (noticePromise && !noticeDone) {
+      noticeDone = true;
+      try { await noticePromise; } catch (e) { /* ignore */ }
+    }
+  };
   const setProgress = (v) => {
     try {
       if (win && !win.isDestroyed()) win.setProgressBar(v);
@@ -161,6 +183,7 @@ async function downloadAndApply(info) {
     let prepared = pendingUpdate;
     if (!prepared || prepared.version !== info.latest || !fs.existsSync(prepared.stagingDir)) {
       if (!updater.canWriteDir(installDir)) {
+        await waitNotice();
         const r = await dialog.showMessageBox(win, {
           type: 'warning',
           title: '无法自动更新',
@@ -183,8 +206,10 @@ async function downloadAndApply(info) {
         onProgress: (p) => setProgress(Math.max(0.02, Math.min(1, p))),
       });
       pendingUpdate = prepared;
+      persistPendingUpdate(prepared);
     }
     setProgress(-1);
+    await waitNotice();
     const r = await dialog.showMessageBox(win, {
       type: 'info',
       title: '更新已就绪',
@@ -201,6 +226,7 @@ async function downloadAndApply(info) {
   } catch (e) {
     setProgress(-1);
     const msg = (e && e.message) || '更新失败';
+    await waitNotice();
     try {
       await dialog.showMessageBox(win, {
         type: 'error',
@@ -219,6 +245,8 @@ async function downloadAndApply(info) {
 
 function applyPreparedUpdate(prepared) {
   try {
+    pendingUpdate = null;
+    persistPendingUpdate(null);
     const tempDir = app.getPath('temp');
     const scriptPath = path.join(tempDir, 'medcabin-apply-update-' + Date.now() + '.ps1');
     updater.writeApplyScript(scriptPath);
@@ -244,19 +272,40 @@ function applyPreparedUpdate(prepared) {
   }
 }
 
+let autoChecking = false;
+
 async function autoCheckForUpdates() {
   if (process.env.MED_UPDATE_DISABLE_AUTO === '1') return;
   if (!app.isPackaged && process.env.MED_UPDATE_FORCE_AUTO !== '1') return;
+  if (!autoUpdateEnabled()) return; // 用户关闭了「自动更新」：仅保留手动检查
+  if (autoChecking || updateBusy) return;
+  autoChecking = true;
+  let info = null;
   try {
-    const info = await checkForUpdates();
-    if (!info.available) return;
-    if (loadUpdateState().skippedVersion === info.latest) return;
-    await promptAndInstall(info);
-  } catch (e) { /* 启动静默检查失败不打扰用户 */ }
+    info = await checkForUpdates();
+  } catch (e) {
+    info = null;
+  } finally {
+    autoChecking = false;
+  }
+  if (!info || !info.available) return;
+  try {
+    await startAutoUpdate(info);
+  } catch (e) { /* 弹窗/下载失败由 downloadAndApply 内部提示 */ }
 }
 
 function setupUpdateIpc() {
   ipcMain.handle('med-update:version', () => ({ version: appVersion(), isDesktop: true }));
+  ipcMain.handle('med-update:get-auto', () => ({ ok: true, enabled: autoUpdateEnabled() }));
+  ipcMain.handle('med-update:set-auto', (e, enabled) => {
+    const on = !!enabled;
+    saveUpdateState({ autoUpdate: on });
+    if (on) {
+      // 刚开启时立即检查一次（如果已有新版本会弹窗并自动下载）
+      setTimeout(() => { autoCheckForUpdates().catch(() => {}); }, 300);
+    }
+    return { ok: true, enabled: on };
+  });
   ipcMain.handle('med-update:check', async () => {
     try {
       const info = await checkForUpdates();
@@ -336,7 +385,24 @@ async function createWindow() {
             };
             try {
               if (window.medDesktopUpdate) out.desktopVersion = (await window.medDesktopUpdate.getVersion()).version;
-              if (window.medDesktopUpdate && ${checkUpdateInSelftest}) out.updateCheck = await window.medDesktopUpdate.check();
+              if (window.medDesktopUpdate && window.medDesktopUpdate.getAutoUpdate) {
+                const a = await window.medDesktopUpdate.getAutoUpdate();
+                out.autoUpdate = a && a.enabled;
+              }
+              if (window.medDesktopUpdate && ${checkUpdateInSelftest}) {
+                out.hasAutoUpdateToggle = (document.body.innerText || '').indexOf('开启后每次启动') >= 0;
+                out.updateCheck = await window.medDesktopUpdate.check();
+                if (window.medDesktopUpdate.setAutoUpdate && window.medDesktopUpdate.getAutoUpdate) {
+                  const r1 = await window.medDesktopUpdate.setAutoUpdate(false);
+                  const g1 = await window.medDesktopUpdate.getAutoUpdate();
+                  const r2 = await window.medDesktopUpdate.setAutoUpdate(true);
+                  const g2 = await window.medDesktopUpdate.getAutoUpdate();
+                  out.autoToggleTest = {
+                    off: !!(r1 && r1.ok && r1.enabled === false) && !!(g1 && g1.enabled === false),
+                    on: !!(r2 && r2.ok && r2.enabled === true) && !!(g2 && g2.enabled === true),
+                  };
+                }
+              }
             } catch (e) {
               out.bridgeError = String(e);
             }
@@ -361,6 +427,8 @@ async function createWindow() {
     }, 6000);
   } else {
     setTimeout(() => { autoCheckForUpdates().catch(() => {}); }, 5000);
+    // 应用长时间保持打开时每 6 小时再检查一次（受「自动更新」开关控制）
+    setInterval(() => { autoCheckForUpdates().catch(() => {}); }, 6 * 60 * 60 * 1000);
   }
 }
 
@@ -374,7 +442,10 @@ if (!app.requestSingleInstanceLock()) {
       mainWindow.focus();
     }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    restorePendingUpdate();
+    createWindow();
+  });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

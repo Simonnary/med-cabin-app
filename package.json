@@ -1,6 +1,6 @@
 {
   "name": "med-cabin-app",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "MED小屋 APP：医学教材知识库问答 / 刷题小游戏 / 文献速递（uni-app Vue3 + Vite）",
   "license": "MIT",

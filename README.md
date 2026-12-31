@@ -19,6 +19,8 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
 
+**v0.3.1 更新（桌面端自动更新开关）**：Windows 桌面端「我的 → 设置 → 桌面端更新」卡片新增「**自动更新**」开关（默认开启，状态保存在本机 `update-state.json`）：开启后每次启动（及运行中每 6 小时）自动检查更新，发现新版本会**弹窗提示并同时后台自动下载**，下载/校验/解压完成后弹窗提示「稍后重启 / 立即重启」；关闭后不再自动检查，只能手动点「检查更新」。选择「稍后重启」会保存待安装更新，下次启动直接复用已下载的安装包不重复下载，并再次提示重启。网页版刷新即最新、安卓端暂不支持应用内自动更新（需手动安装新 APK）。
+
 **v0.3.0 更新（账号与同步）**：① **游客模式**：不登录即可使用，数据只保存在本机（首屏不加载 CloudBase Auth SDK）。② **正式账号（邮箱验证码免密码）**：在「我的 → 设置 → 账号与同步」输入邮箱 → 收 6 位验证码 → 登录，首次登录自动注册，网页 / 电脑 / 安卓共用同一 CloudBase UID。③ **三端互通**：登录后同步「我的资料库（元数据 + 文字片段，不含原文件）」、「问答历史」、「错题 / 收藏 / 刷题战绩」、「每日笔记」、「问答反馈」、「非敏感设置」；首次登录会把游客期间的本机数据合并上云；**API Key / 代理口令 / EasyScholar Key 永不上云**；云端同步表 `user_sync` 开启 PG 行级权限（仅本人可读写）。④ 桌面端本地服务改为固定端口段（48921–48928），保证 `http://127.0.0.1:<port>` 来源稳定，登录态 / 资料库 / 设置可跨次启动持久保存。⑤ **AI 模型配置更易用**：设置页每个服务商下方新增「配置方法」分步指引与控制台地址一键复制；**游客模式**选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且 API Key 留空时，默认使用作者提供的云端智谱免费额度（云函数 `medAi` 的 `guestFree` 通道，服务端代理、**密钥不下发到客户端也不在界面显示**）；填入自己的 API Key 则优先用自己的 Key，登录账号后不启用游客通道。
 
 **v0.2.0 更新**：① **桌面端自动更新**：Windows 桌面端启动 5 秒后自动检查新版本（「我的 → 设置 → 桌面端更新」也可手动检查），弹窗确认后下载 zip、校验 SHA-256、解压到临时目录，点「立即重启」由隐藏 PowerShell 脚本在本进程退出后覆盖程序目录并启动新版本；更新源优先 CloudBase 静态托管 `updates/desktop/latest.json`，未部署时自动回退 GitHub Releases 最新发布 API。② `scripts/port-core.mjs` 保护 APP 定制核心文件（`llm.js` / `qa.js` / `store.js`），重跑同步小程序核心时不再覆盖云端代理口令与反馈纠正记忆（候选写到 `scripts/port-candidates/` 供手动合并）。③ 安卓构建脚本支持正式签名参数（`-Keystore` / `-StorePass` / `-KeyAlias` / `-KeyPass` 或 `MED_ANDROID_*` 环境变量），默认仍为 debug 证书；本 Release 的 APK 已改用正式签名证书签名（证书 SHA-256 指纹 `57:B5:1C:4F:…:B7:96`），此前 debug 签名版需先卸载再安装。④ 同步小程序端文献速递新增的「文章类型 / 期刊名」筛选核心逻辑（`src/core/utils/literature.js`）。
@@ -41,7 +43,7 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | 实验 | `src/pages/exp/exp.vue` 等 | 底部四模块之一，参考小程序移植：实验日程表与提醒开关、流程卡片（13 张教学流程 + 自建卡片、分类筛选与搜索）、实验知识、实验详情、安排实验日程 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
 | 我的 | `src/pages/me/me.vue` | 顶部账号卡片（游客模式 / 已登录邮箱 + 三端同步状态，点击进设置）、数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
-| 设置 | `src/pages/settings/settings.vue` | 账号与同步（游客模式说明、邮箱输入 + 发送验证码 + 验证码登录/自动注册；已登录显示邮箱、最近同步时间、立即同步、退出登录）；AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 检查更新 / 下载并更新，H5 与安卓不显示）；每个服务商下方展示「配置方法」分步指引与控制台地址一键复制；游客模式选智谱免费模型且 API Key 留空时自动走作者提供的云端智谱免费通道（`medAi` `guestFree`，密钥不明文暴露） |
+| 设置 | `src/pages/settings/settings.vue` | 账号与同步（游客模式说明、邮箱输入 + 发送验证码 + 验证码登录/自动注册；已登录显示邮箱、最近同步时间、立即同步、退出登录）；AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 「自动更新」开关 / 检查更新 / 下载并更新，H5 与安卓不显示）；每个服务商下方展示「配置方法」分步指引与控制台地址一键复制；游客模式选智谱免费模型且 API Key 留空时自动走作者提供的云端智谱免费通道（`medAi` `guestFree`，密钥不明文暴露） |
 
 ---
 
@@ -142,8 +144,8 @@ npm start                       # 可选：不打包，直接起 Electron 看效
 
 ### 桌面端自动更新（Windows，v0.2.0 新增）
 
-- **触发方式**：桌面端启动 5 秒后自动检查新版本（同一版本选过「稍后」后不再启动弹窗，手动检查不受影响）；`我的 → 设置 → 桌面端更新` 卡片显示当前版本、手动「检查更新」与「下载并更新」（H5 / 安卓不显示该卡片，桥由 `desktop/preload.js` 注入 `window.medDesktopUpdate`）。
-- **更新流程**：拉取更新清单 → 原生弹窗确认（显示版本 / 大小 / 更新说明）→ 下载 zip（任务栏进度条）→ 校验 SHA-256 → PowerShell `Expand-Archive` 解压到系统临时目录 → 弹窗确认「立即重启」→ 隐藏 PowerShell 脚本等待当前进程退出后用 `robocopy` 覆盖程序目录并启动新版本，自动清理临时文件。
+- **触发方式**：`我的 → 设置 → 桌面端更新` 卡片显示当前版本、「自动更新」开关、手动「检查更新」与「下载并更新」（H5 / 安卓不显示该卡片，桥由 `desktop/preload.js` 注入 `window.medDesktopUpdate`：`getVersion / getAutoUpdate / setAutoUpdate / check / install`）。「自动更新」开关默认开启（保存在 `userData/update-state.json` 的 `autoUpdate`）：开启时每次启动 5 秒后自动检查、运行中每 6 小时再查一次；关闭后不做自动检查，只保留手动检查。在设置里刚开启时会立即检查一次。
+- **更新流程**：拉取更新清单 → 发现新版本时弹窗提示（版本 / 大小 / 更新说明）并**同时后台自动下载** zip（任务栏进度条）→ 校验 SHA-256 → PowerShell `Expand-Archive` 解压到系统临时目录 → 弹窗「更新已就绪」确认「稍后重启 / 立即重启」→ 隐藏 PowerShell 脚本等待当前进程退出后用 `robocopy` 覆盖程序目录并启动新版本，自动清理临时文件。选「稍后重启」会把已下载的 `pendingUpdate` 写入 `update-state.json`，下次启动/检查直接复用该安装包再提示重启，不重复下载；手动「检查更新 / 下载并更新」流程同样可用。
 - **更新源**（依次尝试）：① 环境变量 `MED_UPDATE_MANIFEST_URL`（自测 / 自建镜像，可逗号分隔多个）；② CloudBase 静态托管 `https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/updates/desktop/latest.json`（把 `dist/desktop/latest.json` 部署到 `updates/desktop/` 即启用，未部署时 404 自动跳过）；③ GitHub Releases 最新发布 API（读取 tag 与 `med-cabin-desktop-win-x64-v<版本>.zip` 附件，无需额外维护清单）。
 - **可选国内镜像**：把 zip 与 latest.json 上传到 CloudBase 静态托管（`tcb hosting deploy ./dist/desktop/med-cabin-desktop-win-x64-v0.2.0.zip updates/desktop/med-cabin-desktop-win-x64-v0.2.0.zip -e med-cabin-d4ge2uvfy41e2e806 --verify`，`latest.json` 同理），并在打包时设 `MED_UPDATE_MIRROR_URL=https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/updates/desktop/med-cabin-desktop-win-x64-v0.2.0.zip` 让清单优先走镜像。
 - **发版步骤**：升级版本号（根目录与 `desktop/` 的 `package.json`，并同步 `src/manifest.json`、`src/pages/me/me.vue`、`android/AndroidManifest.xml`、`android/build.ps1` 默认 `-Version`）→ `npm run build:h5` → `cd desktop && npm run pack`（生成 zip + `latest.json`，`latest.json` 含 `version / url / sha256 / size / publishedAt / notes`，可用 `MED_UPDATE_NOTES` 写更新说明）→ 上传 zip 与 `latest.json` 到 GitHub Release（tag `v<版本>`）。

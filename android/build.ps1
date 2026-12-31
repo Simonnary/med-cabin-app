@@ -14,7 +14,7 @@
 param(
   [string]$Jdk = $env:JAVA_HOME,
   [string]$Sdk = $env:ANDROID_HOME,
-  [string]$Version = '0.3.0',
+  [string]$Version = '0.3.1',
   # 正式签名（可选；缺省用仓库内 debug 证书）。也可用环境变量 MED_ANDROID_KEYSTORE / MED_ANDROID_STORE_PASS / MED_ANDROID_KEY_ALIAS / MED_ANDROID_KEY_PASS
   [string]$Keystore = $env:MED_ANDROID_KEYSTORE,
   [string]$StorePass = $env:MED_ANDROID_STORE_PASS,
