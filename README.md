@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.1.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.1.apk`（约 280 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.2.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.2.apk`（约 280 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读需要你自己的大模型 API Key**（`我的 → 设置 → AI 模型设置`，火山方舟或 DeepSeek 均可）。
+
+**v0.1.2 更新**：设置页去掉「云端接入（CloudBase）」卡片——环境 ID、网关与 CloudBase Publishable Key 都已内置在安装包里，普通用户不需要（也没必要）改动；只有从源码自行构建、未设置 `VITE_MED_CLOUDBASE_KEY` 的版本才会显示该卡片供手动填写。设置页现在只剩「AI 模型设置」和「期刊指标（EasyScholar）」两项。
 
 **v0.1.1 更新**：① 修复电脑端 APP 提问报「当前微信基础库不支持云开发 AI」——APP 端设置页只保留可用的服务商（火山方舟 / 智谱 / DeepSeek / 自定义），旧版本存下的「成长计划 / 云端代理」设置启动时自动迁移为火山方舟直连，问答页与文献页未配置 Key 时会提示并直达设置；② 文献速递对齐小程序完整功能：独立「↻ 刷新最新」按钮与每日自动刷新、标题中文翻译（带本地缓存）、AI 中文亮点解读、时间/中科院分区/影响因子筛选与当前筛选摘要、检索结果缓存、右上角「!」开放获取信息弹层、「加入知识库」三级链路（OA PDF 转存 → OA 全文 → 题录摘要）、「复制 PMID 链接」。
 
@@ -32,7 +34,7 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | 刷题 | `src/pages/quiz/quiz.vue` | 刷题模式（点选项先高亮，点「确认提交」判分）/ 考试模式（点选项立即判分）；6 个题源：云端教材（预生成题库）、医学题库（预生成题库）、内置课本（261 要点）、我的资料库、错题复习、我的收藏；30s 倒计时、🔥 连击、战绩（局数 / 最高连击 / 打卡天数 / 总正确率）；错题本（答对 2 次移出）与收藏 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
 | 我的 | `src/pages/me/me.vue` | 数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型 |
-| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、自定义 Base URL、保存、测试连接）；云端接入（CloudBase 环境 ID / 网关 / Publishable Key，测试连接）；期刊指标 EasyScholar SecretKey |
+| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示 |
 
 ---
 
@@ -114,7 +116,7 @@ npm run build:h5                # 先生成 dist/build/h5
 cd desktop
 npm install                     # 国内网络：npm install --registry=https://registry.npmmirror.com
                                 # 若 Electron 二进制下载慢：$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
-npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.1.zip
+npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.2.zip
 npm start                       # 可选：不打包，直接起 Electron 看效果
 ```
 
@@ -125,7 +127,7 @@ npm start                       # 可选：不打包，直接起 Electron 看效
 
 ```powershell
 npm run build:h5                # 先生成 dist/build/h5
-pwsh -File android/build.ps1    # 可加 -Version 0.1.1
+pwsh -File android/build.ps1    # 可加 -Version 0.1.2
 ```
 
 - 依赖（二选一）：设置 `JAVA_HOME`（JDK 17）与 `ANDROID_HOME`（含 `build-tools\34.0.0` 和任一 `platforms\android-3x`）；或把它们放到**仓库父目录**的 `.toolchain\jdk17\jdk-17.x\` 与 `.toolchain\android-sdk\`（脚本会自动找）。
@@ -155,11 +157,9 @@ pwsh -File android/build.ps1    # 可加 -Version 0.1.1
 1. **AI 模型**（`我的 → 设置 → AI 模型设置`）
    - 服务商：火山方舟（默认 `doubao-seed-evolving`）/ 智谱 / DeepSeek / 自定义（OpenAI 兼容 Base URL）
    - 填入自己的 API Key（只保存在本机）→ 点「保存」「测试连接」。
-2. **云端接入**（`设置 → 云端接入（CloudBase）`）
-   - 环境 ID：`med-cabin-d4ge2uvfy41e2e806`
-   - 网关：`https://med-cabin-d4ge2uvfy41e2e806.api.tcloudbasegateway.com`
-   - 在此粘贴在 CloudBase 控制台创建的 **Publishable Key**（控制台 → 身份认证 → API Key 管理 → 创建 Publishable Key），保存后点「测试云端连接」。
-   - **默认已内置**：`npm run build:h5` 时如果存在不提交的 `.env.production.local`（内容 `VITE_MED_CLOUDBASE_KEY=<Publishable Key>`），构建产物会把该匿名只读密钥内联为默认值，网页开箱即可读云端教材 / 题库 / 页图，无需手动粘贴；设置页里手动填的 Key 优先。源码与仓库里不保存密钥。
+2. **云端接入**（普通用户无需操作）
+   - 环境 ID `med-cabin-d4ge2uvfy41e2e806`、网关 `https://med-cabin-d4ge2uvfy41e2e806.api.tcloudbasegateway.com` 与 **Publishable Key** 已内置在 Release 的安装包 / 线上网页里，设置页不再显示「云端接入」卡片。
+   - **自行从源码构建时**：把 `VITE_MED_CLOUDBASE_KEY=<Publishable Key>` 写入不提交的 `.env.production.local` 再 `npm run build:h5`（CloudBase 控制台 → 身份认证 → API Key 管理 → 创建 Publishable Key，匿名、可在客户端使用）；若未设置该变量，设置页会自动出现「云端接入」卡片供手动填入。
    - **云端匿名访问策略**：本环境是 PostgreSQL 版 CloudBase，匿名调用云函数默认被网关 OPA 策略拒绝（403 `ACCESS_DENIED`）。已在云端写入最小策略，源文件见 `deploy/cloudbase-policy.rego`：只放通匿名访问 `/v1/functions/medImport`（只读接口）与 `/v1/storages/object/…` 读共享页图，**不放通** `medAi` / `medReminders` 等。应用：`tcb gateway policy set -f deploy/cloudbase-policy.rego -e med-cabin-d4ge2uvfy41e2e806 --yes`；撤销：`tcb gateway policy reset -e med-cabin-d4ge2uvfy41e2e806 --yes`。
    - **页图匿名只读 RLS**：`storage.objects` 新增策略 `pages_select_shared_anon`（`TO anon` 的 `SELECT`，仅限 `bucket_id='default' AND owner_id='' AND name LIKE 'pages/%' AND right(name,4)='.jpg'`），没有它匿名 GET 页图会 404。
 3. **期刊指标**（可选）：`设置 → 期刊指标（EasyScholar）` 填自己的 SecretKey；不填则使用云端共享密钥。

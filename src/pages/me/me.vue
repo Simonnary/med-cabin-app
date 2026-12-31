@@ -26,7 +26,7 @@
         <text class="menu-icon">⚙️</text>
         <view class="grow">
           <view class="menu-title">设置</view>
-          <view class="muted">AI 模型 · 云端接入 · 期刊指标</view>
+          <view class="muted">AI 模型 · 期刊指标</view>
         </view>
         <text class="menu-arrow">›</text>
       </view>

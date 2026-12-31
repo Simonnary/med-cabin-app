@@ -34,10 +34,10 @@
       </view>
     </view>
 
-    <!-- ============ 云端接入 ============ -->
-    <view class="card">
+    <!-- ============ 云端接入（仅自建且未内置 Publishable Key 的版本才显示） ============ -->
+    <view class="card" v-if="showCloudCard">
       <view class="title">云端接入（CloudBase）</view>
-      <view class="sub">云端教材检索、预生成题库、期刊指标与 OA 查询都通过云函数 medImport 完成</view>
+      <view class="sub">当前构建没有内置云端访问密钥，需要手动填写后才能使用云端教材检索、题库、期刊指标与 OA 查询</view>
 
       <view class="field-label">环境 ID</view>
       <view class="code-line">{{ cloudCfg.envId }}</view>
@@ -75,8 +75,12 @@ import { onShow } from '@dcloudio/uni-app';
 import store from '../../core/utils/store.js';
 import llm from '../../core/utils/llm.js';
 import journalRank from '../../core/utils/journal-rank.js';
-import { getCloudConfig, setCloudConfig, callFunction } from '../../platform/cloud.js';
+import { getCloudConfig, setCloudConfig, callFunction, DEFAULT_PUBLISHABLE_KEY } from '../../platform/cloud.js';
 import { appProviders } from '../../platform/app-env.js';
+
+// 官方构建已内置 CloudBase Publishable Key（环境 ID / 网关也是常量），普通用户无需也不可能需要改；
+// 只有从源码自行构建、未设置 VITE_MED_CLOUDBASE_KEY 的版本才显示「云端接入」卡片。
+const showCloudCard = !DEFAULT_PUBLISHABLE_KEY;
 
 // APP 端只列可用服务商：「腾讯云 CloudBase（成长计划）」依赖微信基础库，已在 APP 端移除
 const PROVIDERS = appProviders(llm.PROVIDERS);

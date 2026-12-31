@@ -44,12 +44,12 @@ function gatewayError(statusCode, data) {
   const code = body.code || body.errorCode || '';
   const msg = body.message || body.errorMsg || body.error || '';
   if (statusCode === 403 || code === 'ACCESS_DENIED') {
-    const e = new Error('云端拒绝访问（ACCESS_DENIED）：当前云环境尚未允许匿名用户调用云函数。请在 CloudBase 控制台为 medImport 配置匿名访问策略，或在「设置 → 云端接入」填写 AccessToken / API Key。');
+    const e = new Error('云端拒绝访问（ACCESS_DENIED）：当前云环境尚未允许匿名用户调用云函数。请检查 CloudBase 网关的匿名访问策略；如为自行构建、未内置密钥的版本，也可在「设置 → 云端接入」填写 AccessToken / API Key。');
     e.code = 'ACCESS_DENIED';
     return e;
   }
   if (statusCode === 401) {
-    const e = new Error('云端访问密钥无效或已过期（401），请在「设置 → 云端接入」更新密钥。');
+    const e = new Error('云端访问密钥无效或已过期（401）。如为自行构建、未内置密钥的版本，请在「设置 → 云端接入」更新密钥。');
     e.code = 'UNAUTHORIZED';
     return e;
   }
@@ -72,7 +72,7 @@ export function callFunction(name, event, opts) {
   const o = opts || {};
   const timeout = o.timeout || 60000;
   if (!cfg.apiKey) {
-    return Promise.reject(new Error('尚未配置云端访问密钥，请到「我的 → 设置 → 云端接入」填写 Publishable Key / AccessToken。'));
+    return Promise.reject(new Error('尚未配置云端访问密钥：当前版本没有内置密钥，请到「设置 → 云端接入」填写 Publishable Key / AccessToken，或在构建时通过 VITE_MED_CLOUDBASE_KEY 注入。'));
   }
   return new Promise((resolve, reject) => {
     uni.request({
