@@ -183,12 +183,16 @@ check('云端教材 59 本、片段总数与问答范围', () => {
   assert.equal(opts[0].id, '');
   assert.ok(opts.length >= 60);
 });
-check('hasApiKey 判定逻辑（APP 端只认自备 API Key）', () => {
+check('hasApiKey 判定逻辑（自备 API Key 或云端代理口令）', () => {
   assert.equal(query.hasApiKey({ provider: 'ark', apiKey: '' }), false);
   assert.equal(query.hasApiKey({ provider: 'ark', apiKey: 'sk-x' }), true);
-  // 小程序的「成长计划」免 Key 通道与云端代理 medAi 在 APP 端都不可用，不算已配置
+  // 小程序的「成长计划」免 Key 通道在 APP 端不可用，不算已配置
   assert.equal(query.hasApiKey({ provider: 'cloudbase' }), false);
+  // 云端代理必须同时开启 cloudProxy 且填写 proxyToken
   assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true }), false);
+  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true, proxyToken: '   ' }), false);
+  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true, proxyToken: 'pw-1' }), true);
+  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: false, proxyToken: 'pw-1' }), false);
 });
 check('features 为完整 AI 版（full）', () => {
   assert.equal(features.MODE, 'full');
@@ -326,23 +330,64 @@ check('appProviders 过滤掉仅小程序可用的成长计划', () => {
   assert.deepEqual(ids, ['ark', 'deepseek']);
   assert.equal(appEnv.hasWechatCloudAI(), false);
 });
-check('normalizeAppSettings 把成长计划 / 云端代理迁移成可用的直连配置', () => {
-  store.saveSettings({ provider: 'cloudbase', model: 'deepseek-v4.1-flash', cloudProxy: true });
+check('normalizeAppSettings 迁移旧配置，保留带口令的云端代理', () => {
+  store.saveSettings({ provider: 'cloudbase', model: 'deepseek-v4.1-flash', cloudProxy: true, proxyToken: '' });
   assert.equal(appEnv.normalizeAppSettings(), true);
   const s = store.getSettings();
   assert.equal(s.provider, 'ark');
   assert.equal(s.model, 'doubao-seed-evolving');
-  assert.equal(s.cloudProxy, false);
+  assert.equal(s.cloudProxy, false); // 旧版无口令的 cloudProxy 自动关闭
   assert.equal(appEnv.normalizeAppSettings(), false); // 幂等
+  // 带代理口令的云端代理是合法配置，启动迁移不再强制关闭
+  store.saveSettings({ provider: 'ark', model: 'doubao-seed-evolving', cloudProxy: true, proxyToken: 'pw-1' });
+  assert.equal(appEnv.normalizeAppSettings(), false);
+  assert.equal(store.getSettings().cloudProxy, true);
+  assert.equal(store.getSettings().proxyToken, 'pw-1');
 });
-check('friendlyAiError 把小程序专属报错翻成 APP 能照做的提示', () => {
+check('friendlyAiError 把小程序专属 / 代理口令报错翻成 APP 能照做的提示', () => {
   const a = query.friendlyAiError(new Error('当前微信基础库不支持云开发 AI，请升级微信版本或切换到其他服务商'));
   assert.ok(a.includes('AI 模型设置') && a.includes('成长计划'), a);
   const b = query.friendlyAiError(new Error('请先在「我的 → AI 模型设置」中填写 API Key'));
   assert.ok(b.includes('API Key'), b);
   const c = query.friendlyAiError(new Error('云函数调用失败：xxx'));
   assert.ok(c.includes('云端代理'), c);
+  const p = query.friendlyAiError(new Error('代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 代理口令」检查（关注公众号并发送「小程序API」可获取）'));
+  assert.ok(p.includes('云端代理口令') && p.includes('小程序API'), p);
   assert.equal(query.friendlyAiError(new Error('其他错误')), '其他错误');
+});
+await checkAsync('llm 云端代理：携带 proxyToken、缺口令本地拒绝、BAD_PASSCODE 可读', async () => {
+  const llm = (await import('../src/core/utils/llm.js')).default;
+  const calls = [];
+  const orig = wx.cloud && wx.cloud.callFunction;
+  wx.cloud = wx.cloud || {};
+  wx.cloud.callFunction = (opts) => {
+    calls.push(opts.data);
+    if (opts.data.proxyToken === 'BAD') {
+      opts.success({ result: { ok: false, code: 'BAD_PASSCODE', error: '代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 代理口令」检查（关注公众号并发送「小程序API」可获取口令）' } });
+    } else {
+      opts.success({ result: { ok: true, content: 'ok-proxy', model: opts.data.model, engine: '豆包 · 云端代理' } });
+    }
+  };
+  try {
+    const base = { provider: 'ark', model: 'doubao-seed-evolving', apiKey: '', cloudProxy: true, proxyToken: 'pw-1' };
+    assert.equal(llm.canVision(base), true);
+    const res = await llm.chat({ settings: base, messages: [{ role: 'user', content: 'hi' }], maxTokens: 120 });
+    assert.equal(res.content, 'ok-proxy');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, 'chat');
+    assert.equal(calls[0].provider, 'ark');
+    assert.equal(calls[0].proxyToken, 'pw-1');
+    // 缺口令：在本地就拒绝，不发请求
+    await assert.rejects(() => llm.chat({ settings: Object.assign({}, base, { proxyToken: '' }), messages: [{ role: 'user', content: 'hi' }] }), /代理口令/);
+    assert.equal(calls.length, 1);
+    // 口令错误：错误信息可读，并经 friendlyAiError 翻译后带操作指引
+    let badErr = '';
+    try { await llm.chat({ settings: Object.assign({}, base, { proxyToken: 'BAD' }), messages: [{ role: 'user', content: 'hi' }] }); } catch (e) { badErr = e.message; }
+    assert.ok(badErr.includes('代理口令') && badErr.includes('小程序API'), badErr);
+    assert.ok(query.friendlyAiError(new Error(badErr)).includes('云端代理口令'));
+  } finally {
+    if (orig) wx.cloud.callFunction = orig; else delete wx.cloud.callFunction;
+  }
 });
 check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判定 / 翻译开关', () => {
   litSvc.saveZhCache({ '111': '高血压新指南' });
@@ -358,6 +403,8 @@ check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判�
   assert.equal(litSvc.needsAutoRefresh(null), false);
   assert.equal(litSvc.canTranslate({ apiKey: '' }), false);
   assert.equal(litSvc.canTranslate({ apiKey: 'sk-x' }), true);
+  assert.equal(litSvc.canTranslate({ apiKey: '', cloudProxy: true }), false);
+  assert.equal(litSvc.canTranslate({ apiKey: '', cloudProxy: true, proxyToken: 'pw-1' }), true);
 });
 await checkAsync('literature 服务：中文关键词自动转英文检索式（避免 PubMed 忽略中文返回无关文献）', async () => {
   const en = await litSvc.resolveSearchQuery('diabetes', {});
@@ -385,6 +432,57 @@ await checkAsync('literature 服务：中文关键词自动转英文检索式（
     assert.equal(ai.translated, true);
     assert.ok(ai.query.indexOf('"diabetic ketoacidosis"[Title/Abstract]') >= 0 && ai.query.indexOf(' OR ') >= 0, ai.query);
   } finally { llm.chat = orig; }
+});
+
+// ---------- 10b. 问答反馈与 AI 自我优化 ----------
+group('feedback 问答反馈与 AI 自我优化');
+const feedback = (await import('../src/core/utils/feedback.js')).default;
+check('feedback：记录 AI 反馈并在相似问题注入纠正记忆', () => {
+  feedback.clearFeedback();
+  const r = feedback.addFeedback({ target: 'ai', useful: false, qaId: 'qa_1', question: '糖尿病酮症酸中毒的处理原则是什么？', answer: '补液…', note: '还需要小剂量胰岛素静脉滴注，并注意补钾。' });
+  assert.ok(r.id);
+  assert.equal(feedback.listFeedback().length, 1);
+  assert.equal(feedback.relevantFeedback('糖尿病酮症酸中毒如何处理？').length, 1);
+  const g = feedback.buildGuidance('糖尿病酮症酸中毒的处理原则');
+  assert.ok(g.includes('小剂量胰岛素') && g.includes('反馈'), g);
+  assert.equal(feedback.buildGuidance('急性阑尾炎的典型表现'), '');
+  feedback.addFeedback({ target: 'ai', useful: false, qaId: 'qa_2', question: '高血压的分级标准是什么？', note: '1 级收缩压 ≥140 mmHg' });
+  assert.equal(feedback.relevantFeedback('急性阑尾炎的典型表现').length, 0);
+  const g2 = feedback.buildGuidance('高血压如何分级');
+  assert.ok(g2.includes('140 mmHg'), g2);
+  const up = feedback.updateFeedback(r.id, { note: '更新后的纠正' });
+  assert.equal(up.note, '更新后的纠正');
+  assert.equal(feedback.forQa('qa_1').ai.id, r.id);
+  feedback.clearFeedback();
+  assert.equal(feedback.listFeedback().length, 0);
+});
+check('qa.buildMessages 在系统提示词中注入用户反馈纠正记忆', () => {
+  const ranked = [{ chunk: { docId: 'd', docName: '内科学 第10版', index: 0, page: 774, text: '糖尿病酮症酸中毒治疗包括补液、胰岛素、纠正电解质和酸碱失衡。' }, score: 1 }];
+  const plain = qa.buildMessages('糖尿病酮症酸中毒处理', ranked, { mode: 'brief' });
+  assert.ok(!plain[0].content.includes('用户反馈纠正记忆'));
+  const guided = qa.buildMessages('糖尿病酮症酸中毒处理', ranked, { mode: 'brief', feedbackGuidance: '- 关于「糖尿病酮症酸中毒」：用户补充/纠正：注意补钾。' });
+  assert.ok(guided[0].content.includes('用户反馈纠正记忆') && guided[0].content.includes('注意补钾'));
+  assert.ok(guided[1].content.includes('糖尿病酮症酸中毒治疗包括补液'));
+});
+await checkAsync('services/feedback.submitAuthorFeedback 通过 medImport feedback action 提交（不含 Key/口令）', async () => {
+  const svc = await import('../src/services/feedback.js');
+  const orig = uni.request;
+  const prevCfg = cloud.getCloudConfig();
+  cloud.setCloudConfig({ apiKey: 'pk_test_feedback' });
+  let seen = null;
+  uni.request = (opts) => { seen = opts; opts.success({ statusCode: 200, data: { ok: true, action: 'feedback', id: 'fb_test_1' } }); };
+  try {
+    const r = await svc.submitAuthorFeedback({ id: 'fb_test_1', target: 'author', question: 'Q', answer: 'A', note: '回答有误', model: 'doubao', engine: '火山方舟' });
+    assert.equal(r.ok, true);
+    assert.equal(seen.url.endsWith('/v1/functions/medImport'), true);
+    assert.equal(seen.data.action, 'feedback');
+    assert.equal(seen.data.note, '回答有误');
+    assert.equal('apiKey' in seen.data, false);
+    assert.equal('proxyToken' in seen.data, false);
+  } finally {
+    uni.request = orig;
+    cloud.setCloudConfig({ apiKey: prevCfg.apiKey === cloud.DEFAULT_PUBLISHABLE_KEY ? '' : prevCfg.apiKey });
+  }
 });
 
 // ---------- 10. 实验模块（core/data/experiments、sop-templates、utils/schedule 移植） ----------

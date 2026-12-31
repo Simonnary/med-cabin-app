@@ -61,7 +61,7 @@ fs.copyFileSync(path.join(here, 'main.js'), path.join(appDir, 'main.js'));
 copyDir(web, path.join(appDir, 'web'));
 fs.writeFileSync(
   path.join(outDir, '使用说明.txt'),
-  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」选择火山方舟或 DeepSeek 并填入自己的 API Key。\r\n刷题 / 知识库 / 文献速递无需 Key 即可使用。\r\n',
+  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」，可填自己的 API Key（火山方舟 / 智谱 / DeepSeek），或打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取）。\r\n刷题 / 知识库 / 实验 / 文献速递无需 Key 即可使用；问答下方可对回答点赞 / 点踩纠正 / 反馈给作者。\r\n',
   'utf8'
 );
 

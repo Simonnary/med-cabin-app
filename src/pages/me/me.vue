@@ -77,7 +77,7 @@
       <view class="row between">
         <view class="grow">
           <view class="menu-title">{{ engineLabel }}</view>
-          <view class="muted">{{ modelLabel }} · {{ hasKey ? 'API Key 已配置' : '未配置 API Key' }}</view>
+          <view class="muted">{{ modelLabel }} · {{ keyState }}</view>
         </view>
         <view class="btn btn-sm" @click="goSettings">更换</view>
       </view>
@@ -94,7 +94,7 @@ import quiz from '../../core/utils/quiz.js';
 import llm from '../../core/utils/llm.js';
 import * as query from '../../services/query.js';
 
-const version = '0.1.0';
+const version = '0.1.3';
 const cloudBooks = ref(0);
 const cloudChunks = ref(0);
 const local = ref({ docs: 0, chunks: 0, qa: 0 });
@@ -104,6 +104,7 @@ const favCount = ref(0);
 const engineLabel = ref('');
 const modelLabel = ref('');
 const hasKey = ref(false);
+const keyState = ref('未配置 AI 模型');
 
 function refresh() {
   cloudBooks.value = (cloudKb.books() || []).length;
@@ -116,6 +117,9 @@ function refresh() {
   engineLabel.value = llm.providerLabel(settings);
   modelLabel.value = llm.resolveModel(settings);
   hasKey.value = query.hasApiKey(settings);
+  const proxyReady = !!(settings.cloudProxy && String(settings.proxyToken || '').trim());
+  const ownKey = !!(settings.apiKey && String(settings.apiKey).trim());
+  keyState.value = proxyReady ? '云端代理已配置（代理口令）' : (ownKey ? 'API Key 已配置' : '未配置 AI 模型');
 }
 
 function goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }); }
@@ -126,7 +130,7 @@ function goQuiz() { uni.navigateTo({ url: '/pages/quiz/quiz' }); }
 function showAbout() {
   uni.showModal({
     title: '关于 MED小屋',
-    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏只保存在本机。AI 回答由你在「设置」中选择的大模型服务生成，引用原文一律使用原文件对应页的直接截图或原文片段。',
+    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏只保存在本机。AI 回答由你在「设置」中选择的大模型服务生成（自备 API Key 直连，或开启「云端代理」并填写代理口令由云端代调），引用原文一律使用原文件对应页的直接截图或原文片段。',
     showCancel: false,
     confirmText: '知道了',
   });

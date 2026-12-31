@@ -7,6 +7,7 @@ import mindmap from '../core/utils/mindmap.js';
 import pageImages from '../core/utils/page-images.js';
 import cloudKb from '../core/utils/cloud-kb.js';
 import format from '../core/utils/format.js';
+import feedback from '../core/utils/feedback.js';
 
 export function docsMap() {
   const map = {};
@@ -46,23 +47,34 @@ export function localScopeChunks(scopeDocId) {
   }));
 }
 
-// APP 端只支持「自备 API Key 直连」：小程序的成长计划免 Key 通道（wx.cloud.extend.AI）
-// 与云端代理 medAi 在网页 / 桌面 / 安卓端都不可用，所以只认 apiKey。
+// APP 端支持两种 AI 配置：
+//   1) 用户自备 API Key 直连（火山方舟 / DeepSeek / 智谱）；
+//   2) 开启「云端代理」并填写代理口令（settings.cloudProxy && settings.proxyToken），
+//      由云函数 medAi 用云端模型代调，口令通过关注作者公众号并发送「小程序API」获取。
+export function hasProxyPasscode(settings) {
+  return !!(settings && settings.cloudProxy && String(settings.proxyToken || '').trim());
+}
+
 export function hasApiKey(settings) {
-  return !!(settings && settings.apiKey && String(settings.apiKey).trim());
+  if (!settings) return false;
+  if (settings.apiKey && String(settings.apiKey).trim()) return true;
+  return settings.provider !== 'cloudbase' && hasProxyPasscode(settings);
 }
 
 // 把大模型调用失败翻译成 APP 用户能照着做的提示
 export function friendlyAiError(err) {
   const msg = String((err && err.message) || err || '');
+  if (/代理口令|BAD_PASSCODE|PROXY_DISABLED/.test(msg)) {
+    return '云端代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 云端代理」填写口令（关注公众号并发送「小程序API」可获取口令），或关闭「云端代理」改用自己的 API Key 直连';
+  }
   if (/云开发 AI|微信基础库|wx\.cloud\.extend|成长计划/.test(msg)) {
-    return '当前端不支持微信「成长计划」免 Key 模型：请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱，填入自己的 API Key';
+    return '当前端不支持微信「成长计划」免 Key 模型：请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱，填入自己的 API Key，或开启「云端代理」并填写代理口令';
   }
   if (/填写 API Key|API Key/.test(msg) && /设置|我的/.test(msg)) {
-    return '还没有配置大模型 API Key：请到「我的 → 设置 → AI 模型设置」填入自己的 API Key 后再提问';
+    return '还没有配置大模型：请到「我的 → 设置 → AI 模型设置」填入自己的 API Key，或开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」可获取）';
   }
   if (/云函数/.test(msg)) {
-    return '云端代理在 APP 端不可用：请到「我的 → 设置 → AI 模型设置」填入自己的 API Key 直连';
+    return '云端代理暂时不可用：请到「我的 → 设置 → AI 模型设置」检查「云端代理」与代理口令（关注公众号并发送「小程序API」可获取），或关闭「云端代理」改用自己的 API Key 直连';
   }
   return msg || '请求失败，请稍后重试';
 }
@@ -124,12 +136,15 @@ export async function askQuestion(opts) {
   const mode = qa.decideMode(question, ranked);
   const catalogChunks = isCloudScope ? ranked.map((r) => r.chunk) : localChunks;
   const catalog = mode === 'outline' ? mindmap.catalogFromChunks(catalogChunks) : [];
+  // 读取本机历史反馈中与当前问题相关的纠正记忆，注入系统提示词让 AI 在后续类似问题中自行优化
+  let feedbackGuidance = '';
+  try { feedbackGuidance = feedback.buildGuidance(question); } catch (e) { feedbackGuidance = ''; }
 
   let res;
   try {
     res = await llm.chat({
       settings: settings,
-      messages: qa.buildMessages(question, ranked, { mode: mode, catalog: catalog }),
+      messages: qa.buildMessages(question, ranked, { mode: mode, catalog: catalog, feedbackGuidance: feedbackGuidance }),
       json: true,
       timeout: model === 'deepseek-reasoner' ? 180000 : 90000,
     });
@@ -160,6 +175,7 @@ export async function askQuestion(opts) {
     outline: outline || null,
     model: model,
     engine: engine,
+    feedbackApplied: !!feedbackGuidance,
   };
 }
 

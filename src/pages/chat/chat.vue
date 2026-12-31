@@ -21,7 +21,7 @@
       <view class="welcome-sub">已接入 59 本云端医学教材（约 9.6 万个原文片段）与你的个人资料库，回答会附上<text class="strong">原文件对应页的直接截图</text>。</view>
       <view v-if="!hasKey" class="need-key" @click="goSettings">
         <view class="need-key-title">还没有配置 AI 模型 · 点这里去设置 →</view>
-        <view class="need-key-sub">网页 / 桌面 / 安卓端的问答需要你自己的大模型 API Key：在「我的 → 设置 → AI 模型设置」选火山方舟 / DeepSeek / 智谱，粘贴 Key 保存即可（刷题、教材知识库、文献速递不需要 Key）。</view>
+        <view class="need-key-sub">两种用法任选其一：① 在「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱并粘贴自己的 API Key；② 开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」获取）。刷题、教材知识库、文献速递不需要 AI 配置。</view>
       </view>
       <view class="sugs">
         <view class="sug" v-for="s in suggestions" :key="s" @click="askSuggestion(s)">{{ s }}</view>
@@ -79,6 +79,47 @@
           </view>
 
           <view class="a-meta">{{ m.time }} · {{ m.engine }} {{ m.model }}</view>
+
+          <!-- 回答反馈：👍/👎 对 AI（本地纠错记忆，后续相似问题自动参考）；✉️ 反馈给作者（云端留存） -->
+          <view class="fb-row">
+            <view class="fb-btn" :class="{ 'fb-on': m.fb && m.fb.useful === true }" @click="onAiFeedback(mi, true)">👍 有用</view>
+            <view class="fb-btn" :class="{ 'fb-on': m.fb && m.fb.useful === false }" @click="onAiFeedback(mi, false)">👎 没帮助</view>
+            <view class="fb-btn" @click="openFeedback(mi, 'author')">✉️ 反馈给作者</view>
+          </view>
+          <view v-if="m.fb && m.fb.aiDone && m.fb.useful === false && m.fb.open !== 'ai'" class="fb-thanks">
+            <text>已记录，AI 会在后续类似问题中参考改进。</text>
+            <text v-if="m.fb.note" class="fb-note-view">已补充：{{ m.fb.note }}</text>
+            <text class="link" @click="openFeedback(mi, 'ai')">{{ m.fb.note ? '修改纠正' : '补充纠正说明' }}</text>
+          </view>
+          <view v-else-if="m.fb && m.fb.aiDone && m.fb.useful === true" class="fb-thanks">感谢反馈，已记录这条回答对你有帮助。</view>
+          <view v-else-if="m.fb && m.fb.aiDone && m.fb.note" class="fb-thanks">
+            <text>已记录纠正说明，AI 会在后续类似问题中参考。</text>
+            <text class="link" @click="openFeedback(mi, 'ai')">修改纠正</text>
+          </view>
+
+          <view v-if="m.fb && m.fb.open === 'ai'" class="fb-box">
+            <view class="fb-box-title">对 AI 反馈：哪里不准确或需要补充？（可选，AI 会在之后类似问题中参考）</view>
+            <textarea class="fb-input" v-model="m.fb.note" placeholder="例如：内科学中该病的处理原则还包括…；请注明教材之间的差异 / 更准确的数值" :maxlength="500" auto-height />
+            <view class="fb-box-actions">
+              <view class="btn btn-primary btn-sm" @click="submitAiNote(mi)">提交给 AI</view>
+              <view class="btn btn-ghost btn-sm" @click="m.fb.open = ''">取消</view>
+            </view>
+          </view>
+
+          <view v-if="m.fb && m.fb.open === 'author'" class="fb-box">
+            <view class="fb-box-title">反馈给作者（会附带本次问题与回答摘要，不含 Key / 口令等隐私信息）</view>
+            <textarea class="fb-input" v-model="m.fb.authorText" placeholder="问题 / 回答哪里有误，或希望改进什么？写下你的反馈…" :maxlength="800" auto-height />
+            <view class="fb-box-actions">
+              <view class="btn btn-primary btn-sm" @click="submitAuthorNote(mi)">{{ m.fb.authorBusy ? '提交中…' : '提交反馈' }}</view>
+              <view class="btn btn-ghost btn-sm" @click="m.fb.open = ''">取消</view>
+            </view>
+            <view v-if="m.fb.authorError" class="fb-err">{{ m.fb.authorError }}</view>
+          </view>
+          <view v-if="m.fb && m.fb.authorState === 'sent' && m.fb.open !== 'author'" class="fb-thanks">已提交给作者，感谢你的反馈！</view>
+          <view v-if="m.fb && m.fb.authorState === 'failed' && m.fb.open !== 'author'" class="fb-thanks">
+            <text>反馈未提交成功，已暂存在本机。</text>
+            <text class="link" @click="openFeedback(mi, 'author')">重新提交</text>
+          </view>
         </template>
       </view>
     </view>
@@ -99,7 +140,9 @@ import { onShow } from '@dcloudio/uni-app';
 import store from '../../core/utils/store.js';
 import format from '../../core/utils/format.js';
 import mindmap from '../../core/utils/mindmap.js';
+import feedback from '../../core/utils/feedback.js';
 import * as query from '../../services/query.js';
+import { submitAuthorFeedback as sendAuthorFeedback } from '../../services/feedback.js';
 import { urlOf } from '../../platform/fs.js';
 
 function splitLines(text) {
@@ -132,6 +175,29 @@ function buildCitation(c, docs) {
   return Object.assign(query.decorateCitation(c, docs), { snippetUrl: '' });
 }
 
+function emptyFb() {
+  return { open: '', useful: null, aiDone: false, note: '', aiId: '', authorRecId: '', authorText: '', authorState: '', authorBusy: false, authorError: '' };
+}
+
+function hydrateFb(qaId) {
+  const fb = emptyFb();
+  try {
+    const rec = feedback.forQa(qaId);
+    if (rec.ai) {
+      fb.aiDone = true;
+      fb.useful = rec.ai.useful;
+      fb.note = rec.ai.note || '';
+      fb.aiId = rec.ai.id;
+    }
+    if (rec.author) {
+      fb.authorRecId = rec.author.id;
+      fb.authorText = rec.author.status === 'sent' ? '' : (rec.author.note || '');
+      fb.authorState = rec.author.status === 'sent' ? 'sent' : 'failed';
+    }
+  } catch (e) { /* 忽略读取失败 */ }
+  return fb;
+}
+
 function toViewModel(q) {
   const docs = query.docsMap();
   return {
@@ -148,6 +214,7 @@ function toViewModel(q) {
     outline: q.outline || null,
     outlineRows: q.outline ? mindmap.flatten(q.outline) : [],
     outlineOpen: false,
+    fb: hydrateFb(q.id),
   };
 }
 
@@ -219,13 +286,13 @@ function goSettings() {
 }
 
 function needSettingsFor(msg) {
-  return /API Key|AI 模型|服务商|去.*设置/.test(String(msg || ''));
+  return /API Key|AI 模型|服务商|代理口令|云端代理|去.*设置/.test(String(msg || ''));
 }
 
 function promptKey() {
   uni.showModal({
     title: '还没有配置 AI 模型',
-    content: '知识库问答需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择服务商并填写你自己的 API Key（火山方舟豆包 / DeepSeek / 智谱 GLM 均可）。刷题、教材知识库、文献速递不需要 Key。',
+    content: '知识库问答需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择服务商并填写你自己的 API Key（火山方舟豆包 / DeepSeek / 智谱 GLM 均可），或开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」获取）。刷题、教材知识库、文献速递不需要 AI 配置。',
     confirmText: '去设置',
     success: (res) => { if (res.confirm) goSettings(); },
   });
@@ -247,6 +314,7 @@ async function sendQuestion(question, existingId) {
     outline: null,
     outlineRows: [],
     outlineOpen: false,
+    fb: emptyFb(),
   };
   let idx = existingId ? messages.value.findIndex((m) => m.id === existingId) : -1;
   if (idx >= 0) messages.value.splice(idx, 1, msg);
@@ -306,6 +374,99 @@ function askSuggestion(s) {
   sendQuestion(s, '');
 }
 
+function onAiFeedback(mi, useful) {
+  const m = messages.value[mi];
+  if (!m || !m.fb || m.loading || m.error) return;
+  m.fb.useful = useful;
+  m.fb.aiDone = true;
+  try {
+    let rec = m.fb.aiId ? feedback.updateFeedback(m.fb.aiId, { useful: useful, note: m.fb.note || '' }) : null;
+    if (!rec) {
+      rec = feedback.addFeedback({
+        target: 'ai', useful: useful, qaId: m.id, question: m.question, answer: m.answer,
+        note: m.fb.note || '', model: m.model, engine: m.engine, scopeDocId: scopeDocId.value,
+      });
+    }
+    m.fb.aiId = rec.id;
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '反馈保存失败', icon: 'none' });
+    return;
+  }
+  if (useful) {
+    m.fb.open = '';
+    uni.showToast({ title: '已记录：这条回答有帮助', icon: 'none' });
+  } else {
+    m.fb.open = 'ai';
+  }
+}
+
+function openFeedback(mi, kind) {
+  const m = messages.value[mi];
+  if (!m || !m.fb || m.loading || m.error) return;
+  if (kind === 'ai' && !m.fb.aiDone) { m.fb.useful = false; m.fb.aiDone = true; }
+  m.fb.open = m.fb.open === kind ? '' : kind;
+  if (m.fb.open === 'author') {
+    m.fb.authorError = '';
+    if (!m.fb.authorText && m.fb.authorRecId) m.fb.authorText = (feedback.getFeedback(m.fb.authorRecId) || {}).note || '';
+  }
+}
+
+function submitAiNote(mi) {
+  const m = messages.value[mi];
+  if (!m || !m.fb) return;
+  const note = String(m.fb.note || '').trim().slice(0, 500);
+  m.fb.note = note;
+  try {
+    let rec = m.fb.aiId ? feedback.updateFeedback(m.fb.aiId, { useful: m.fb.useful === true ? true : false, note: note }) : null;
+    if (!rec) {
+      rec = feedback.addFeedback({
+        target: 'ai', useful: m.fb.useful === true ? true : false, qaId: m.id, question: m.question, answer: m.answer,
+        note: note, model: m.model, engine: m.engine, scopeDocId: scopeDocId.value,
+      });
+    }
+    m.fb.aiId = rec.id;
+    m.fb.aiDone = true;
+    m.fb.open = '';
+    uni.showToast({ title: note ? '已记录，AI 将在类似问题中参考你的纠正' : '已记录', icon: 'none' });
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '反馈保存失败', icon: 'none' });
+  }
+}
+
+async function submitAuthorNote(mi) {
+  const m = messages.value[mi];
+  if (!m || !m.fb || m.fb.authorBusy) return;
+  const text = String(m.fb.authorText || '').trim().slice(0, 800);
+  if (!text) { uni.showToast({ title: '请填写反馈内容', icon: 'none' }); return; }
+  m.fb.authorBusy = true;
+  m.fb.authorError = '';
+  let rec = null;
+  try {
+    if (m.fb.authorRecId) {
+      rec = feedback.updateFeedback(m.fb.authorRecId, { note: text, status: 'pending', useful: m.fb.useful });
+    }
+    if (!rec) {
+      rec = feedback.addFeedback({
+        target: 'author', useful: m.fb.useful, qaId: m.id, question: m.question, answer: m.answer,
+        note: text, model: m.model, engine: m.engine, scopeDocId: scopeDocId.value, status: 'pending',
+      });
+      m.fb.authorRecId = rec.id;
+    }
+    await sendAuthorFeedback(rec);
+    feedback.updateFeedback(rec.id, { status: 'sent', sentAt: Date.now() });
+    m.fb.authorState = 'sent';
+    m.fb.authorText = '';
+    m.fb.open = '';
+    uni.showToast({ title: '已提交给作者，感谢反馈', icon: 'none' });
+  } catch (e) {
+    if (rec && rec.id) { try { feedback.updateFeedback(rec.id, { status: 'failed' }); } catch (e2) { /* ignore */ } }
+    m.fb.authorState = 'failed';
+    m.fb.authorError = '提交失败：' + ((e && e.message) || '请检查网络') + '。反馈已暂存在本机，可稍后重试。';
+  } finally {
+    m.fb.authorBusy = false;
+  }
+}
+
 function retryMessage(mi) {
   const msg = messages.value[mi];
   if (!msg || loading.value) return;
@@ -358,6 +519,17 @@ onShow(async () => {
 .q-bubble { background: #5b5bd6; color: #fff; padding: 16rpx 24rpx; border-radius: 24rpx 24rpx 6rpx 24rpx; max-width: 82%; font-size: 28rpx; line-height: 1.5; }
 .a-card { background: #fff; border-radius: 24rpx; padding: 24rpx; box-shadow: 0 4rpx 16rpx rgba(31, 35, 41, 0.04); }
 .a-line { margin-bottom: 8rpx; font-size: 28rpx; line-height: 1.7; color: #1f2329; }
+.fb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; margin-top: 18rpx; padding-top: 16rpx; border-top: 1rpx solid #f0f1f4; }
+.fb-btn { padding: 8rpx 20rpx; border-radius: 999rpx; background: #f5f6fa; color: #4b5563; font-size: 24rpx; }
+.fb-on { background: #ecebff; color: #4a4ab8; font-weight: 600; }
+.fb-thanks { margin-top: 12rpx; font-size: 23rpx; color: #6b7280; line-height: 1.6; }
+.fb-thanks .link { margin-left: 10rpx; color: #5b5bd6; }
+.fb-note-view { display: block; margin-top: 4rpx; color: #4b5563; word-break: break-all; }
+.fb-box { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #f7f7ff; border: 1rpx solid #e4e4fb; }
+.fb-box-title { font-size: 24rpx; color: #4a4ab8; line-height: 1.6; }
+.fb-input { width: 100%; min-height: 110rpx; margin-top: 12rpx; padding: 14rpx 16rpx; box-sizing: border-box; background: #ffffff; border: 1rpx solid #e5e6eb; border-radius: 12rpx; font-size: 25rpx; line-height: 1.6; color: #1f2329; }
+.fb-box-actions { display: flex; gap: 14rpx; margin-top: 14rpx; }
+.fb-err { margin-top: 10rpx; font-size: 23rpx; color: #d64545; line-height: 1.6; }
 .loading-row { display: flex; align-items: center; gap: 12rpx; color: #6b7280; font-size: 26rpx; }
 .dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: #5b5bd6; animation: pulse 1.1s infinite ease-in-out; }
 @keyframes pulse { 0% { opacity: 0.25; } 50% { opacity: 1; } 100% { opacity: 0.25; } }

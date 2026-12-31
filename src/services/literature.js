@@ -14,7 +14,7 @@ import llm from '../core/utils/llm.js';
 import format from '../core/utils/format.js';
 import store from '../core/utils/store.js';
 import { getStorageSync, setStorageSync } from '../platform/storage.js';
-import { friendlyAiError } from './query.js';
+import { friendlyAiError, hasApiKey } from './query.js';
 
 export const TIME_OPTIONS = literature.TIME_OPTIONS;
 export const CAS_OPTIONS = literature.CAS_OPTIONS;
@@ -244,7 +244,7 @@ export async function searchPapers(options) {
 }
 
 export function canTranslate(settings) {
-  return !!(settings && settings.apiKey && String(settings.apiKey).trim());
+  return hasApiKey(settings);
 }
 
 // 2) 并行富化：AI 标题中文翻译 + 期刊指标，谁先回来先通过 onUpdate 推给页面

@@ -243,13 +243,14 @@ function clearQA(scopeDocId) {
 }
 
 // ---------- 设置 ----------
-// 结构：{ provider, model, baseUrl, apiKey, keys: { zhipu, deepseek, custom } }
+// 结构：{ provider, model, baseUrl, apiKey, cloudProxy, proxyToken, keys: { zhipu, deepseek, custom } }
 const DEFAULT_SETTINGS = {
   provider: 'ark',
   model: 'doubao-seed-evolving',
   baseUrl: '',
   apiKey: '',
   cloudProxy: false,
+  proxyToken: '',
   cloudSync: false,
   keys: {},
   // 主页「功能模块」卡片哪些显示（默认三项全开）：知识库 / 实验 / 文献速递

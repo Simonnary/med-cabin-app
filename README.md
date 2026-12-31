@@ -1,6 +1,6 @@
 # MED小屋 APP（med-cabin-app）
 
-MED小屋的「完整 AI 版」客户端：**医学教材知识库问答 / 刷题小游戏 / 文献速递**。
+MED小屋的「完整 AI 版」客户端：**医学教材知识库问答 / 刷题小游戏 / 文献速递 / 实验**。
 一套代码基于 **uni-app（Vue 3 + Vite）**，当前提供三种形态：**H5 网页**、**Windows 桌面端（Electron 壳）**、**Android APK（WebView 壳）**，共用同一套 CloudBase 云函数与云端教材数据。
 
 > 背景：微信个人主体小程序不开放「深度合成 · AI 问答」类目，因此微信小程序走**无 AI 的 lite 版**（文献速递 + 个人知识库）；全部生成式 AI 能力（知识库问答、AI 标题翻译、图片识字、AI 出题兜底）放在本 APP 中实现。
@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.2.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.2.apk`（约 280 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.3.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.3.apk`（约 350 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
-> 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读需要你自己的大模型 API Key**（`我的 → 设置 → AI 模型设置`，火山方舟或 DeepSeek 均可）。
+> 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
+
+**v0.1.3 更新**：① **问答反馈**：每条回答下方新增「👍 有用 / 👎 没帮助 / ✉️ 反馈给作者」——点「没帮助」可填写纠正说明，保存在本机并在后续相似提问时作为「纠正记忆」提醒 AI；点「反馈给作者」会把问题、回答摘要与说明提交到云端供作者查看（不含 API Key / 代理口令等隐私信息）。② **云端代理（免自备 Key）**：设置页 AI 模型设置新增「云端代理」开关与「代理口令」输入框——关注作者公众号并发送「小程序API」获取口令，即可通过云端 `medAi` 使用问答与标题翻译；口令由云函数校验，错误或未配置时给出明确提示，旧版本无口令的代理设置会自动关闭。③ 文献速递中文关键词自动转英文检索式（PubMed 不收录中文，避免返回与输入无关的文献）。④ 底部导航改为四模块 **知识库 / 实验 / 文献速递 / 我的**，移植小程序的实验功能（日程表、流程卡片、实验知识、实验详情、安排实验日程）并补齐 4 组 tabBar 图标。
 
 **v0.1.2 更新**：设置页去掉「云端接入（CloudBase）」卡片——环境 ID、网关与 CloudBase Publishable Key 都已内置在安装包里，普通用户不需要（也没必要）改动；只有从源码自行构建、未设置 `VITE_MED_CLOUDBASE_KEY` 的版本才会显示该卡片供手动填写。设置页现在只剩「AI 模型设置」和「期刊指标（EasyScholar）」两项。
 
@@ -29,12 +31,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 页面 | 路径 | 能力 |
 | --- | --- | --- |
-| 问答 | `src/pages/chat/chat.vue` | 选择检索范围（全部知识库 / 59 本云端教材 / 我的资料）；云端教材 + 本地资料库合并检索；调用大模型（火山方舟 / 智谱 / DeepSeek / 自定义 OpenAI 兼容接口）；回答附引用原文——云端教材为**原 PDF 对应页的直接截图**，本地资料为上传原图或原文片段；思维导图大纲；本机问答历史 |
+| 问答 | `src/pages/chat/chat.vue` | 选择检索范围（全部知识库 / 59 本云端教材 / 我的资料）；云端教材 + 本地资料库合并检索；调用大模型（火山方舟 / 智谱 / DeepSeek / 自定义 OpenAI 兼容接口）；回答附引用原文——云端教材为**原 PDF 对应页的直接截图**，本地资料为上传原图或原文片段；思维导图大纲；**回答反馈**（👍 有用 / 👎 没帮助 + 纠正说明作为本机「纠正记忆」参与后续相似提问 / ✉️ 反馈给作者提交云端）；本机问答历史 |
 | 知识库 | `src/pages/kb/kb.vue` | 云端教材 59 本（约 9.6 万个原文片段）浏览、搜索、直接问答；「我的资料库」上传 PDF / Word(docx) / 文本(txt、md) / 图片（jpg、png、webp，单文件 ≤ 100MB），本地解析切片、删除 |
 | 刷题 | `src/pages/quiz/quiz.vue` | 刷题模式（点选项先高亮，点「确认提交」判分）/ 考试模式（点选项立即判分）；6 个题源：云端教材（预生成题库）、医学题库（预生成题库）、内置课本（261 要点）、我的资料库、错题复习、我的收藏；30s 倒计时、🔥 连击、战绩（局数 / 最高连击 / 打卡天数 / 总正确率）；错题本（答对 2 次移出）与收藏 |
+| 实验 | `src/pages/exp/exp.vue` 等 | 底部四模块之一，参考小程序移植：实验日程表与提醒开关、流程卡片（13 张教学流程 + 自建卡片、分类筛选与搜索）、实验知识、实验详情、安排实验日程 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
-| 我的 | `src/pages/me/me.vue` | 数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型 |
-| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示 |
+| 我的 | `src/pages/me/me.vue` | 数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
+| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示 |
 
 ---
 
@@ -57,8 +60,10 @@ med-cabin-app/
 │  ├─ services/                # 与界面无关的业务服务
 │  │  ├─ query.js              # 问答：范围 → 检索 → 组装 prompt → 解析回答 → 引用页图解析
 │  │  ├─ library.js            # 资料导入（选文件、解析、切片、落盘）、删除、用量
-│  │  └─ literature.js         # 文献检索、期刊指标、翻译、OA 查询、加入知识库
-│  └─ pages/                   # 6 个页面（chat / kb / quiz / lit / me / settings）
+│  │  ├─ literature.js         # 文献检索、期刊指标、翻译、OA 查询、加入知识库
+│  │  └─ feedback.js           # 作者反馈提交（medImport feedback action）
+│  ├─ core/utils/feedback.js   # 本地问答反馈存储、相似问题匹配与「纠正记忆」生成
+│  └─ pages/                   # 9 个页面（kb / exp / exp-detail / schedule-add / lit / me / chat / quiz / settings）
 ├─ scripts/port-core.mjs       # 从小程序端 miniprogram/utils + data 生成 src/core（CJS → ESM）
 ├─ desktop/                    # Windows 桌面端（Electron 壳：本地 HTTP 服务托管 H5 + BrowserWindow）
 │  ├─ main.js                  # 主进程（单实例锁、外链走系统浏览器、MED_SELFTEST_OUT 自检模式）
@@ -71,7 +76,7 @@ med-cabin-app/
 │  ├─ tools/make_icon.py       # 用 Pillow 生成启动图标
 │  └─ build.ps1                # 一键构建 + 签名 + 校验 → dist/android/med-cabin-android-v<版本>.apk
 ├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
-├─ tests/run.mjs               # Node 离线回归测试（27 项）
+├─ tests/run.mjs               # Node 离线回归测试（40 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
 └─ package.json
@@ -116,7 +121,7 @@ npm run build:h5                # 先生成 dist/build/h5
 cd desktop
 npm install                     # 国内网络：npm install --registry=https://registry.npmmirror.com
                                 # 若 Electron 二进制下载慢：$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
-npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.2.zip
+npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.3.zip
 npm start                       # 可选：不打包，直接起 Electron 看效果
 ```
 
@@ -127,7 +132,7 @@ npm start                       # 可选：不打包，直接起 Electron 看效
 
 ```powershell
 npm run build:h5                # 先生成 dist/build/h5
-pwsh -File android/build.ps1    # 可加 -Version 0.1.2
+pwsh -File android/build.ps1    # 可加 -Version 0.1.3
 ```
 
 - 依赖（二选一）：设置 `JAVA_HOME`（JDK 17）与 `ANDROID_HOME`（含 `build-tools\34.0.0` 和任一 `platforms\android-3x`）；或把它们放到**仓库父目录**的 `.toolchain\jdk17\jdk-17.x\` 与 `.toolchain\android-sdk\`（脚本会自动找）。
@@ -154,13 +159,13 @@ pwsh -File android/build.ps1    # 可加 -Version 0.1.2
 
 ## 首次使用配置
 
-1. **AI 模型**（`我的 → 设置 → AI 模型设置`）
-   - 服务商：火山方舟（默认 `doubao-seed-evolving`）/ 智谱 / DeepSeek / 自定义（OpenAI 兼容 Base URL）
-   - 填入自己的 API Key（只保存在本机）→ 点「保存」「测试连接」。
+1. **AI 模型**（`我的 → 设置 → AI 模型设置`）——两种方式二选一：
+   - **自己的 API Key**：服务商选火山方舟（默认 `doubao-seed-evolving`）/ 智谱 / DeepSeek / 自定义（OpenAI 兼容 Base URL），填入自己的 API Key（只保存在本机）→ 点「保存」「测试连接」。
+   - **云端代理（免自备 Key）**：打开「云端代理（免填自己的 API Key）」开关，填入**代理口令**并保存。口令获取方式：**关注作者公众号并发送「小程序API」**，按自动回复获取口令。口令由云端 `medAi` 校验（错误/缺失会返回明确提示，未配置口令时代理关闭），不随安装包分发；开启后问答与文献标题翻译都走 `medAi`，无需填写 API Key。代理模式下 API Key 可留空。
 2. **云端接入**（普通用户无需操作）
    - 环境 ID `med-cabin-d4ge2uvfy41e2e806`、网关 `https://med-cabin-d4ge2uvfy41e2e806.api.tcloudbasegateway.com` 与 **Publishable Key** 已内置在 Release 的安装包 / 线上网页里，设置页不再显示「云端接入」卡片。
    - **自行从源码构建时**：把 `VITE_MED_CLOUDBASE_KEY=<Publishable Key>` 写入不提交的 `.env.production.local` 再 `npm run build:h5`（CloudBase 控制台 → 身份认证 → API Key 管理 → 创建 Publishable Key，匿名、可在客户端使用）；若未设置该变量，设置页会自动出现「云端接入」卡片供手动填入。
-   - **云端匿名访问策略**：本环境是 PostgreSQL 版 CloudBase，匿名调用云函数默认被网关 OPA 策略拒绝（403 `ACCESS_DENIED`）。已在云端写入最小策略，源文件见 `deploy/cloudbase-policy.rego`：只放通匿名访问 `/v1/functions/medImport`（只读接口）与 `/v1/storages/object/…` 读共享页图，**不放通** `medAi` / `medReminders` 等。应用：`tcb gateway policy set -f deploy/cloudbase-policy.rego -e med-cabin-d4ge2uvfy41e2e806 --yes`；撤销：`tcb gateway policy reset -e med-cabin-d4ge2uvfy41e2e806 --yes`。
+   - **云端匿名访问策略**：本环境是 PostgreSQL 版 CloudBase，匿名调用云函数默认被网关 OPA 策略拒绝（403 `ACCESS_DENIED`）。已在云端写入最小策略，源文件见 `deploy/cloudbase-policy.rego`：放通匿名访问 `/v1/functions/medImport`（只读接口与作者反馈写入）、`/v1/functions/medAi`（函数内强制校验代理口令，未带口令或口令错误一律拒绝，并有基础限流）、以及 `/v1/storages/object/…` 读共享页图；**不放通** `medReminders` 等其他函数。应用：`tcb gateway policy set -f deploy/cloudbase-policy.rego -e med-cabin-d4ge2uvfy41e2e806 --yes`；撤销：`tcb gateway policy reset -e med-cabin-d4ge2uvfy41e2e806 --yes`。
    - **页图匿名只读 RLS**：`storage.objects` 新增策略 `pages_select_shared_anon`（`TO anon` 的 `SELECT`，仅限 `bucket_id='default' AND owner_id='' AND name LIKE 'pages/%' AND right(name,4)='.jpg'`），没有它匿名 GET 页图会 404。
 3. **期刊指标**（可选）：`设置 → 期刊指标（EasyScholar）` 填自己的 SecretKey；不填则使用云端共享密钥。
 
@@ -168,8 +173,9 @@ pwsh -File android/build.ps1    # 可加 -Version 0.1.2
 
 ## 与云端 / 小程序端的关系
 
-- 云函数 `medImport` 支持的 action：`kbSearch`、`renderPage`、`bankSample`、`quizFetch`、`journalRank`、`oaSearch`、`oaFetchPdf`、`oaFullText`、`oaCleanup`、`parse`、`render`、`merge`、`cleanup`、`ping`。
-- 云端存储桶 `default`：`pages/<pageSet>/p<N>.jpg`（教材页图）、`packs/<docId>.pack`（教材压缩包）、`kb/`（知识库索引）等。
+- 云函数 `medImport` 支持的 action：`kbSearch`、`renderPage`、`bankSample`、`quizFetch`、`journalRank`、`oaSearch`、`oaFetchPdf`、`oaFullText`、`oaCleanup`、`parse`、`render`、`merge`、`cleanup`、`feedback`、`ping`。
+- 云函数 `medAi` 支持的 action：`ping`、`chat`；`chat` 必须携带正确的 `proxyToken`（代理口令），服务端根据配置转发到火山方舟 / 智谱 / DeepSeek / 自定义接口，API Key 保存在云函数环境变量中，不进入客户端代码。
+- 云端存储桶 `default`：`pages/<pageSet>/p<N>.jpg`（教材页图）、`packs/<docId>.pack`（教材压缩包）、`kb/`（知识库索引）、`feedback/<YYYYMMDD>/<时间戳>-<id>.json`（用户「反馈给作者」的记录，仅服务端可写，匿名读被 RLS 拦截）等。
 - 「我的资料库」存在本机（H5 为内存 + IndexedDB，前缀 `medwx:` 的 localStorage 存元数据），不上传云端，与小程序端数据不互通；云端教材、预生成题库、期刊指标两边共享。
 
 ---
@@ -177,10 +183,11 @@ pwsh -File android/build.ps1    # 可加 -Version 0.1.2
 ## 已知限制 / 后续待办
 
 - **App 原生文件选择**：`services/library.js` 的 `pickFile()` 目前在 H5 用 `uni.chooseFile`；App 原生端需接入 `plus.io` / 原生文件选择器（当前提示「当前端暂不支持选择文件」）。
-- **AI 问答需要用户自己的模型 Key**：网页 / APP 端知识库问答依赖「设置 → AI 模型设置」里填的服务商 Key（未填会在问答页、文献页顶部提示并给出「去设置」入口）；云端代理 `medAi` 未对匿名开放。
-- **`wx.cloud.extend.AI` 免 Key 通道（成长计划）仅微信小程序可用**：APP 端设置页已不再列出该服务商与云端代理开关；旧版本存下的相关设置会在启动时自动迁移为「火山方舟（豆包）+ `doubao-seed-evolving`」直连，填入自己的 API Key 即可使用。
+- **AI 问答有两种方式**：① 填自己的模型 API Key（直连火山方舟 / 智谱 / DeepSeek / 自定义接口）；② 打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取），免自备 Key。未配置时会在问答页、文献页顶部提示并给出「去设置」入口。代理口令是校验凭证而不是 API Key，云端真正的模型 Key 只保存在云函数环境变量里；口令可更换，泄露后可重新生成并通知用户。
+- **`wx.cloud.extend.AI` 免 Key 通道（成长计划）仅微信小程序可用**：APP 端设置页不列出该服务商，而是提供功能等价的「云端代理 + 代理口令」；旧版本存下的成长计划设置会在启动时自动迁移为「火山方舟（豆包）+ `doubao-seed-evolving`」，旧版本存下的无口令代理设置会自动关闭并提示填写口令。
 - **历史记录 / 资料库仅本机**：未做跨设备同步。
-- **网页版匿名调用 `medImport`**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
+- **网页版匿名调用云函数**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读接口 + 反馈写入）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；`medAi` 虽放通网关匿名访问，但函数内强制校验代理口令并限流，没有口令无法消耗模型额度。如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
+- **问答反馈的边界**：AI 反馈（👍/👎 + 纠正说明）保存在本机 `med_feedback_v1`，只对词元匹配的相似问题生效，作为 prompt 里的「纠正记忆」提醒模型；它不能替代检索到的原文依据（资料片段不足时模型仍不会编造）。作者反馈写入云端 `feedback/<日期>/`，目前需在 CloudBase 控制台 / CLI 查看，APP 内未做作者后台。
 - **桌面端 / 安卓端都是「壳 + 同一套 H5」**：界面与能力与网页版完全一致；桌面端只打包了 Windows x64 便携版（无安装器、无自动更新、未做代码签名，SmartScreen 会提示）；安卓端用的是 debug 证书签名的调试包（可安装，但不适合直接上架应用商店），**尚未在真机 / 模拟器上实测**（构建环境无 Android 设备，仅验证了 APK 结构、签名、资源与静态资源条目）。
 - **安卓端权限**：只申请了 `INTERNET` 与 `ACCESS_NETWORK_STATE`；不读本地存储、不申请相机 / 麦克风。
 - **iOS 未打包**：需要 macOS + Xcode（或 HBuilderX 云打包），且上架 App Store 需要 Apple 开发者账号（$99/年）与备案；当前只交付 Windows 桌面端 + Android APK + H5。

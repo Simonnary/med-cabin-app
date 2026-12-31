@@ -36,10 +36,10 @@ const PROVIDERS = [
     ],
     visionModel: 'doubao-seed-evolving',
     guide: [
-      '火山方舟 Key 已同时配置在云端 medAi 与本机设置中：默认手机端直连（不受免费版云函数 3 秒超时限制），回答更稳定。',
-      '若想让手机端不保存 Key，可开启「云端代理」走 medAi 云函数；但免费/个人版云函数超时固定 3 秒，长回答可能超时，此时会自动回退到本机直连。',
-      'https://ark.cn-beijing.volces.com 已加入微信公众平台 request 合法域名，直连可在真机与线上正常使用；首次在新设备需填入豆包 API Key（Key 不随代码下发）。',
-      '到方舟控制台 console.volcengine.com/ark 可开通更多模型；智谱 BigModel 作为备用服务商完整保留。',
+      '两种用法任选其一：① 填入自己的火山方舟 API Key 直连（最稳定）；② 在下方开启「云端代理」并填写代理口令，由云端 medAi 使用云端已配置的豆包模型代调，本机无需保存 Key。',
+      '代理口令获取方式：关注公众号并发送「小程序API」，把回复的口令粘贴到「代理口令」输入框保存即可；口令错误会提示 BAD_PASSCODE。',
+      '云端代理超时 60 秒，足够完成大多数长问答；如遇超时且本机填了自己的 Key，会自动回退本机直连。',
+      'https://ark.cn-beijing.volces.com 已加入微信公众平台 request 合法域名，直连可在真机与线上正常使用；智谱 BigModel 作为备用服务商完整保留。',
     ],
   },
   {
@@ -141,7 +141,8 @@ function endpoint(settings) {
 function canVision(settings) {
   if (!settings) return false;
   const p = getProvider(settings.provider);
-  if (p.id === 'ark') return !!(settings.cloudProxy || (settings.apiKey && String(settings.apiKey).trim()));
+  const proxyReady = !!(settings.cloudProxy && String(settings.proxyToken || '').trim());
+  if (p.id === 'ark') return !!(proxyReady || (settings.apiKey && String(settings.apiKey).trim()));
   return p.id === 'zhipu' && !!(settings.apiKey && String(settings.apiKey).trim());
 }
 
@@ -171,14 +172,20 @@ function networkError(err, url) {
   return '网络请求失败，请检查网络连接后重试';
 }
 
-// 通过云函数 medAi 代理调用：Key 可留在云函数环境变量，小程序端不暴露密钥
+// 通过云函数 medAi 代理调用：云端 Key 留在云函数环境变量，本机不暴露密钥；
+// 匿名调用必须携带代理口令（settings.proxyToken，由作者通过公众号发放）。
 function chatViaCloud(options) {
   const settings = options.settings || {};
   const provider = getProvider(settings.provider);
   const model = options.model || resolveModel(settings);
+  const proxyToken = String(settings.proxyToken || '').trim();
   return new Promise(function (resolve, reject) {
     if (!wx.cloud || !wx.cloud.callFunction) {
       reject(new Error('当前环境不支持云函数调用'));
+      return;
+    }
+    if (!proxyToken) {
+      reject(new Error('尚未填写云端代理口令：请到「我的 → 设置 → AI 模型设置」开启「云端代理」并填写口令（关注公众号并发送「小程序API」可获取）'));
       return;
     }
     wx.cloud.callFunction({
@@ -188,6 +195,7 @@ function chatViaCloud(options) {
         provider: provider.id,
         model: model,
         messages: options.messages,
+        proxyToken: proxyToken,
         apiKey: String(settings.apiKey || '').trim(),
         baseUrl: provider.custom ? resolveBaseUrl(settings) : '',
         maxTokens: options.maxTokens,
@@ -205,17 +213,19 @@ function chatViaCloud(options) {
             engine: r.engine || providerLabel(settings),
           });
         } else {
-          reject(new Error((r && r.error) || '云函数返回异常，请检查 medAi 部署状态'));
+          const err = new Error((r && r.error) || '云函数返回异常，请检查 medAi 部署状态');
+          if (r && r.code) err.code = r.code;
+          reject(err);
         }
       },
       fail: function (err) {
         const msg = (err && err.errMsg) || '请检查云开发环境与 medAi 部署';
-        const isTimeout = msg.indexOf('TIME_LIMIT_EXCEEDED') >= 0 || msg.indexOf('TIMEOUT') >= 0;
+        const isTimeout = msg.indexOf('TIME_LIMIT_EXCEEDED') >= 0 || msg.indexOf('TIMEOUT') >= 0 || msg.indexOf('超时') >= 0;
         if (isTimeout && String(settings.apiKey || '').trim()) {
-          // 免费版云函数超时固定 3 秒，如本机有 Key 则自动回退到直连
+          // 云端代理超时且本机有 Key 时自动回退到直连
           chatDirect(options).then(resolve, reject);
         } else if (isTimeout) {
-          reject(new Error('云端响应超时：免费版云函数超时固定 3 秒，请关闭「云端代理」改用本机 API Key，或升级云开发套餐'));
+          reject(new Error('云端代理响应超时：请稍后重试，或在设置中关闭「云端代理」改用本机 API Key 直连'));
         } else {
           reject(new Error('云函数调用失败：' + msg));
         }

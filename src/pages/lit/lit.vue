@@ -52,7 +52,7 @@
     <!-- 未配置 AI 模型时的提示（标题翻译 / AI 解读不可用） -->
     <view class="card ai-banner" v-if="!canAi && !loading">
       <view class="ai-banner-title">还没有配置 AI 模型</view>
-      <view class="ai-banner-sub">配置后可用「标题中文翻译」和「AI 解读」：在「我的 → 设置 → AI 模型设置」选火山方舟 / DeepSeek / 智谱，粘贴自己的 API Key 保存 → 回到这里点「刷新最新」。</view>
+      <view class="ai-banner-sub">配置后可用「标题中文翻译」和「AI 解读」：在「我的 → 设置 → AI 模型设置」选火山方舟 / DeepSeek / 智谱并粘贴自己的 API Key，或开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」获取）→ 回到这里点「刷新最新」。</view>
       <view class="btn btn-sm btn-primary ai-banner-btn" @click="goSettings">去设置</view>
     </view>
 
@@ -395,7 +395,7 @@ async function runSearch(opts) {
 function promptKeyForAi() {
   uni.showModal({
     title: '还没有配置 AI 模型',
-    content: 'AI 解读与标题中文翻译需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱，填写自己的 API Key 并保存。',
+    content: 'AI 解读与标题中文翻译需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱并填写自己的 API Key，或开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」获取）。',
     confirmText: '去设置',
     success: (res) => { if (res.confirm) goSettings(); },
   });

@@ -4,7 +4,7 @@
     <view class="card">
       <view class="title">AI 模型设置</view>
       <view class="sub">知识库问答、AI 标题翻译、AI 文献解读都使用这里配置的大模型</view>
-      <view class="warn-tip">网页 / 桌面 / 安卓端需要填写你自己的 API Key（选火山方舟 / DeepSeek / 智谱均可）；刷题、教材知识库、文献检索不需要 Key。</view>
+      <view class="warn-tip">两种用法任选其一：① 填写自己的 API Key 直连（火山方舟 / DeepSeek / 智谱均可）；② 开启下方「云端代理」并填写代理口令，由云端 medAi 使用已配置的豆包模型代调，无需本机 Key。刷题、教材知识库、文献检索不需要 AI 配置。</view>
 
       <view class="field-label">服务商</view>
       <picker :range="providerNames" :value="providerIndex" @change="onProviderChange">
@@ -25,8 +25,23 @@
         <input class="input" v-model="baseUrl" placeholder="https://api.siliconflow.cn/v1" />
       </template>
 
-      <view class="field-label">API Key</view>
-      <input class="input" v-model="apiKey" password placeholder="粘贴服务商的 API Key" />
+      <view class="field-label">API Key <text v-if="supportsProxy && cloudProxy" class="muted">（开启云端代理后可不填）</text></view>
+      <input class="input" v-model="apiKey" password :placeholder="supportsProxy && cloudProxy ? '已开启云端代理，无需填写自己的 Key' : '粘贴服务商的 API Key'" />
+
+      <view v-if="supportsProxy" class="proxy-box">
+        <view class="switch-row">
+          <view class="grow">
+            <view class="switch-title">云端代理（免填自己的 API Key）</view>
+            <view class="muted">由云函数 medAi 用云端已配置的豆包模型代调，需要代理口令。口令获取：关注作者公众号并发送「小程序API」，把回复的口令粘贴到下方。</view>
+          </view>
+          <switch :checked="cloudProxy" color="#5b5bd6" @change="onProxyChange" />
+        </view>
+        <template v-if="cloudProxy">
+          <view class="field-label">代理口令</view>
+          <input class="input" v-model="proxyToken" password placeholder="粘贴公众号「小程序API」回复的代理口令" />
+          <view class="muted tip">开启云端代理时无需填写自己的 API Key；保存后点「测试连接」可验证口令与云端模型是否可用。口令仅保存在本机设置中，不随安装包分发。</view>
+        </template>
+      </view>
 
       <view class="row btn-row">
         <view class="btn btn-primary" @click="saveModel">保存</view>
@@ -88,6 +103,8 @@ const providerId = ref('ark');
 const model = ref('');
 const baseUrl = ref('');
 const apiKey = ref('');
+const cloudProxy = ref(false);
+const proxyToken = ref('');
 const testing = ref(false);
 
 const cloudCfg = ref({ envId: '', gateway: '', apiKey: '' });
@@ -104,6 +121,8 @@ const providerIndex = computed(() => {
   return i < 0 ? 0 : i;
 });
 const curProvider = computed(() => PROVIDERS.find((p) => p.id === providerId.value) || PROVIDERS[0]);
+// 云端代理 medAi 支持 ark / zhipu / deepseek / custom；服务商列表里除成长计划外都可用
+const supportsProxy = computed(() => !!curProvider.value && curProvider.value.id !== 'cloudbase');
 
 function loadFromSettings() {
   const s = store.getSettings();
@@ -112,6 +131,12 @@ function loadFromSettings() {
   model.value = llm.resolveModel(usable ? s : { provider: providerId.value }) || '';
   baseUrl.value = s.baseUrl || '';
   apiKey.value = (s.keys && s.keys[providerId.value]) || (usable ? s.apiKey : '') || '';
+  cloudProxy.value = !!s.cloudProxy;
+  proxyToken.value = s.proxyToken || '';
+}
+
+function onProxyChange(e) {
+  cloudProxy.value = !!(e && e.detail && e.detail.value);
 }
 
 function onProviderChange(e) {
@@ -128,16 +153,23 @@ function onProviderChange(e) {
 
 function saveModel() {
   const p = curProvider.value;
+  const useProxy = supportsProxy.value && !!cloudProxy.value;
   const payload = {
     provider: p.id,
     model: String(model.value || '').trim(),
     apiKey: apiKey.value,
-    cloudProxy: false,
+    cloudProxy: useProxy,
+    proxyToken: String(proxyToken.value || '').trim(),
   };
   if (p.custom) payload.baseUrl = String(baseUrl.value || '').trim();
   if (!payload.model) { uni.showToast({ title: '请填写模型 ID', icon: 'none' }); return; }
-  if (!String(payload.apiKey || '').trim()) {
-    uni.showToast({ title: '请填写 API Key', icon: 'none' });
+  if (useProxy) {
+    if (!payload.proxyToken) {
+      uni.showToast({ title: '请填写代理口令', icon: 'none' });
+      return;
+    }
+  } else if (!String(payload.apiKey || '').trim()) {
+    uni.showToast({ title: '请填写 API Key，或开启云端代理', icon: 'none' });
     return;
   }
   try {
@@ -150,6 +182,15 @@ function saveModel() {
 
 async function testModel() {
   if (testing.value) return;
+  const useProxy = supportsProxy.value && !!cloudProxy.value;
+  if (useProxy && !String(proxyToken.value || '').trim()) {
+    uni.showToast({ title: '请先填写代理口令', icon: 'none' });
+    return;
+  }
+  if (!useProxy && !String(apiKey.value || '').trim()) {
+    uni.showToast({ title: '请先填写 API Key', icon: 'none' });
+    return;
+  }
   testing.value = true;
   try {
     const s = store.getSettings();
@@ -157,12 +198,13 @@ async function testModel() {
       provider: providerId.value,
       model: model.value,
       apiKey: apiKey.value,
-      cloudProxy: false,
+      cloudProxy: useProxy,
+      proxyToken: String(proxyToken.value || '').trim(),
       baseUrl: baseUrl.value,
     }));
     uni.showToast({ title: '连接成功：' + ((res && res.content) || 'OK'), icon: 'none' });
   } catch (e) {
-    uni.showModal({ title: '连接失败', content: (e && e.message) || '请检查 API Key / 网络', showCancel: false });
+    uni.showModal({ title: '连接失败', content: (e && e.message) || '请检查 API Key / 代理口令 / 网络', showCancel: false });
   } finally {
     testing.value = false;
   }
@@ -262,7 +304,9 @@ onShow(async () => {
 .chip { padding: 8rpx 22rpx; border-radius: 999rpx; background: #f3f4f6; color: #4b5563; font-size: 24rpx; }
 .chip-on { background: #5b5bd6; color: #ffffff; font-weight: 600; }
 .model-input { margin-top: 4rpx; }
-.switch-row { margin-top: 20rpx; gap: 16rpx; }
+.switch-row { display: flex; align-items: center; margin-top: 20rpx; gap: 16rpx; }
+.proxy-box { margin-top: 20rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #f7f7ff; border: 1rpx solid #e4e4fb; }
+.proxy-box .switch-row { margin-top: 0; }
 .switch-title { font-size: 28rpx; font-weight: 600; }
 .btn-row { margin-top: 22rpx; gap: 16rpx; }
 .code-line { background: #f5f6fa; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; color: #4b5563; word-break: break-all; }

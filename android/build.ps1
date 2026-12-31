@@ -14,7 +14,7 @@
 param(
   [string]$Jdk = $env:JAVA_HOME,
   [string]$Sdk = $env:ANDROID_HOME,
-  [string]$Version = '0.1.2'
+  [string]$Version = '0.1.3'
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path

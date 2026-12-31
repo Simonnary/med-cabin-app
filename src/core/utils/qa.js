@@ -64,8 +64,13 @@ function buildMessages(question, ranked, opts) {
   }
   const base = SYSTEM_PROMPT.split('\n').slice(0, 5).join('\n');
   const rules = (opts && opts.mode === 'outline') ? OUTLINE_RULES : BRIEF_RULES;
+  let system = base + '\n' + rules;
+  // 用户反馈纠正记忆：只用于改进回答方式与提醒易错点，不能作为原文证据或编造内容
+  if (opts && opts.feedbackGuidance) {
+    system += '\n\n【用户反馈纠正记忆（来自用户对以往回答的反馈，仅用于提醒易错点与回答方式；不得作为原文依据，不得编造资料中没有的内容）】\n' + String(opts.feedbackGuidance);
+  }
   return [
-    { role: 'system', content: base + '\n' + rules },
+    { role: 'system', content: system },
     { role: 'user', content: user },
   ];
 }
