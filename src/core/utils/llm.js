@@ -1,4 +1,6 @@
 // 多服务商 AI 接口：腾讯云 CloudBase 成长计划（wx.cloud.extend.AI）/ 火山方舟（豆包）/ 智谱 BigModel / DeepSeek / 自定义
+import sync from '../../services/sync.js';
+
 const PROVIDERS = [
   {
     id: 'cloudbase',
@@ -36,10 +38,11 @@ const PROVIDERS = [
     ],
     visionModel: 'doubao-seed-evolving',
     guide: [
-      '两种用法任选其一：① 填入自己的火山方舟 API Key 直连（最稳定）；② 在下方开启「云端代理」并填写代理口令，由云端 medAi 使用云端已配置的豆包模型代调，本机无需保存 Key。',
-      '代理口令获取方式：关注公众号并发送「小程序API」，把回复的口令粘贴到「代理口令」输入框保存即可；口令错误会提示 BAD_PASSCODE。',
-      '云端代理超时 60 秒，足够完成大多数长问答；如遇超时且本机填了自己的 Key，会自动回退本机直连。',
-      'https://ark.cn-beijing.volces.com 已加入微信公众平台 request 合法域名，直连可在真机与线上正常使用；智谱 BigModel 作为备用服务商完整保留。',
+      '① 打开火山方舟控制台 https://console.volcengine.com/ark 注册登录并完成实名认证；',
+      '② 在控制台「开通管理 / 模型」确认要用的模型（如 doubao-seed-evolving）已开通；',
+      '③ 进入「API Key 管理」创建 API Key 并复制；',
+      '④ 回到本页把 Key 粘贴到「API Key」输入框，点「保存」→「测试连接」；',
+      '⑤ 不想自备 Key：可开启下方「云端代理」并填写作者提供的代理口令（关注作者公众号发送「小程序API」获取），由云端使用已配置的豆包模型代调。',
     ],
   },
   {
@@ -56,10 +59,11 @@ const PROVIDERS = [
     ],
     visionModel: 'glm-4.6v-flash',
     guide: [
-      '打开智谱开放平台 open.bigmodel.cn，用手机号注册并完成实名认证。',
-      '进入控制台「API Keys」，点击创建，复制生成的 API Key。',
-      '把 Key 粘贴到上方并保存，点击「测试连接」确认可用。',
-      '在微信公众平台把 https://open.bigmodel.cn 加入 request 合法域名；微信开发者工具里可勾选「不校验合法域名」。',
+      '① 打开智谱开放平台 https://open.bigmodel.cn 注册登录并完成实名认证；',
+      '② 进入控制台「API Keys」页面，创建并复制自己的 API Key；',
+      '③ 把 Key 粘贴到上方「API Key」输入框，点「保存」→「测试连接」即可使用自己的额度；',
+      '④ 游客模式免 Key：选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且不填 API Key 时，默认使用作者提供的云端免费额度（由云函数安全代理，密钥不会下发到客户端、不会在界面显示）；填入自己的 Key 则优先用你自己的；',
+      '⑤ 网页版浏览器直连 open.bigmodel.cn 可能被跨域（CORS）拦截：网页端可使用云端免费通道，或改用火山方舟 / DeepSeek 直连。',
     ],
   },
   {
@@ -75,10 +79,10 @@ const PROVIDERS = [
       { id: 'deepseek-reasoner', name: 'deepseek-reasoner', desc: '深度推理，复杂问题更稳，耗时更长' },
     ],
     guide: [
-      '打开 DeepSeek 开放平台 platform.deepseek.com，注册或登录账号。',
-      '进入「API keys」页面，点击创建 API key，复制以 sk- 开头的密钥。',
-      '把密钥粘贴到上方并保存，点击「测试连接」确认可用。',
-      '在微信公众平台把 https://api.deepseek.com 加入 request 合法域名；微信开发者工具里可勾选「不校验合法域名」。',
+      '① 打开 DeepSeek 开放平台 https://platform.deepseek.com 注册登录；',
+      '② 进入「API keys」页面，创建并复制 API Key；',
+      '③ 把 Key 粘贴到上方「API Key」输入框，点「保存」→「测试连接」；',
+      '④ 网页版 / 桌面端 / 安卓端均可直连 DeepSeek 接口；如遇余额不足或网络异常，可改用火山方舟或智谱免费模型。',
     ],
   },
   {
@@ -92,10 +96,10 @@ const PROVIDERS = [
     models: [],
     custom: true,
     guide: [
-      '适用于硅基流动、阿里云百炼、腾讯混元等 OpenAI 兼容接口。',
-      '填写 Base URL（例如 https://api.siliconflow.cn/v1）和模型 ID。',
-      '把对应平台的 API Key 粘贴到上方并保存，点击「测试连接」。',
-      '在小程序后台把该接口域名加入 request 合法域名。',
+      '① 适用于硅基流动、阿里云百炼、腾讯混元等 OpenAI 兼容接口；',
+      '② 填写 Base URL（例如 https://api.siliconflow.cn/v1）和模型 ID；',
+      '③ 把对应平台的 API Key 粘贴到上方「API Key」，点「保存」→「测试连接」；',
+      '④ 网页版需目标接口允许跨域（CORS），否则请在桌面端 / 安卓端使用，或换用支持跨域的接口。',
     ],
   },
 ];
@@ -131,6 +135,26 @@ function resolveBaseUrl(settings) {
   return p.baseUrl;
 }
 
+// 游客模式 · 智谱免费模型：默认走云端免费通道（作者提供的智谱免费额度，由云函数 medAi 用服务端 Key 安全代理）。
+// 客户端不持有、不显示任何密钥；填入自己的 API Key 时优先用自己的 Key 直连；登录账号后不启用该通道。
+const GUEST_FREE_MODEL_IDS = ['glm-4.7-flash', 'glm-4.6v-flash'];
+
+function isGuestFreeModel(settings) {
+  if (!settings) return false;
+  const p = getProvider(settings.provider);
+  if (p.id !== 'zhipu') return false;
+  const rawModel = String(settings.model || '').trim() || (p.models[0] && p.models[0].id) || '';
+  return GUEST_FREE_MODEL_IDS.indexOf(rawModel) >= 0;
+}
+
+function isGuestFreeActive(settings) {
+  if (!isGuestFreeModel(settings)) return false;
+  if (String((settings && settings.apiKey) || '').trim()) return false;
+  let loggedIn = false;
+  try { loggedIn = !!(sync.getState && sync.getState().loggedIn); } catch (e) { loggedIn = false; }
+  return !loggedIn;
+}
+
 function endpoint(settings) {
   const base = resolveBaseUrl(settings);
   if (!base) return '';
@@ -143,7 +167,11 @@ function canVision(settings) {
   const p = getProvider(settings.provider);
   const proxyReady = !!(settings.cloudProxy && String(settings.proxyToken || '').trim());
   if (p.id === 'ark') return !!(proxyReady || (settings.apiKey && String(settings.apiKey).trim()));
-  return p.id === 'zhipu' && !!(settings.apiKey && String(settings.apiKey).trim());
+  if (p.id === 'zhipu') {
+    if (isGuestFreeActive(settings)) return true; // 游客免费通道包含视觉模型 glm-4.6v-flash
+    return !!(settings.apiKey && String(settings.apiKey).trim());
+  }
+  return false;
 }
 
 function hostOf(url) {
@@ -291,12 +319,65 @@ function chatViaCloudAI(options) {
   });
 }
 
+// 游客模式智谱免费通道：调用云函数 medAi 的公开免费通道（provider=zhipu + guestFree:true + 免费模型），
+// 云端使用作者配置的智谱 Key 代调；请求里不携带任何 API Key / 代理口令，客户端也无法读取云端密钥。
+function chatViaGuestCloud(options) {
+  const settings = options.settings || {};
+  const model = options.model || resolveModel(settings);
+  return new Promise(function (resolve, reject) {
+    if (!wx.cloud || !wx.cloud.callFunction) {
+      reject(new Error('当前环境不支持云端免费通道调用'));
+      return;
+    }
+    wx.cloud.callFunction({
+      name: 'medAi',
+      data: {
+        action: 'chat',
+        provider: 'zhipu',
+        model: model,
+        messages: options.messages,
+        guestFree: true,
+        maxTokens: options.maxTokens,
+        temperature: options.temperature,
+        json: options.json,
+        timeout: options.timeout,
+      },
+      success: function (res) {
+        const r = res && res.result;
+        if (r && r.ok && typeof r.content === 'string') {
+          resolve({
+            content: r.content,
+            usage: r.usage || null,
+            model: r.model || model,
+            engine: r.engine || '智谱 GLM（游客免费通道）',
+          });
+        } else {
+          const err = new Error((r && r.error) || '云端免费通道返回异常，请稍后重试');
+          if (r && r.code) err.code = r.code;
+          reject(err);
+        }
+      },
+      fail: function (err) {
+        const msg = (err && err.errMsg) || '请检查网络';
+        if (msg.indexOf('TIME_LIMIT_EXCEEDED') >= 0 || msg.indexOf('TIMEOUT') >= 0 || msg.indexOf('超时') >= 0) {
+          reject(new Error('云端免费通道响应超时，请稍后重试，或在设置中填写自己的 API Key'));
+        } else {
+          reject(new Error('云端免费通道调用失败：' + msg));
+        }
+      },
+    });
+  });
+}
+
 // 返回 { content, usage, model }
 function chat(options) {
   const settings = options.settings || {};
   const provider = getProvider(settings.provider);
   if (provider.cloudAI) {
     return chatViaCloudAI(options);
+  }
+  if (isGuestFreeActive(settings)) {
+    return chatViaGuestCloud(options);
   }
   if (settings.cloudProxy && wx.cloud) {
     return chatViaCloud(options);
@@ -425,6 +506,8 @@ export default {
   resolveModel: resolveModel,
   resolveBaseUrl: resolveBaseUrl,
   endpoint: endpoint,
+  isGuestFreeModel: isGuestFreeModel,
+  isGuestFreeActive: isGuestFreeActive,
   canVision: canVision,
   chat: chat,
   testKey: testKey,

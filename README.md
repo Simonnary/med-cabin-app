@@ -19,7 +19,7 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
 
-**v0.3.0 更新（账号与同步）**：① **游客模式**：不登录即可使用，数据只保存在本机（首屏不加载 CloudBase Auth SDK）。② **正式账号（邮箱验证码免密码）**：在「我的 → 设置 → 账号与同步」输入邮箱 → 收 6 位验证码 → 登录，首次登录自动注册，网页 / 电脑 / 安卓共用同一 CloudBase UID。③ **三端互通**：登录后同步「我的资料库（元数据 + 文字片段，不含原文件）」、「问答历史」、「错题 / 收藏 / 刷题战绩」、「每日笔记」、「问答反馈」、「非敏感设置」；首次登录会把游客期间的本机数据合并上云；**API Key / 代理口令 / EasyScholar Key 永不上云**；云端同步表 `user_sync` 开启 PG 行级权限（仅本人可读写）。④ 桌面端本地服务改为固定端口段（48921–48928），保证 `http://127.0.0.1:<port>` 来源稳定，登录态 / 资料库 / 设置可跨次启动持久保存。
+**v0.3.0 更新（账号与同步）**：① **游客模式**：不登录即可使用，数据只保存在本机（首屏不加载 CloudBase Auth SDK）。② **正式账号（邮箱验证码免密码）**：在「我的 → 设置 → 账号与同步」输入邮箱 → 收 6 位验证码 → 登录，首次登录自动注册，网页 / 电脑 / 安卓共用同一 CloudBase UID。③ **三端互通**：登录后同步「我的资料库（元数据 + 文字片段，不含原文件）」、「问答历史」、「错题 / 收藏 / 刷题战绩」、「每日笔记」、「问答反馈」、「非敏感设置」；首次登录会把游客期间的本机数据合并上云；**API Key / 代理口令 / EasyScholar Key 永不上云**；云端同步表 `user_sync` 开启 PG 行级权限（仅本人可读写）。④ 桌面端本地服务改为固定端口段（48921–48928），保证 `http://127.0.0.1:<port>` 来源稳定，登录态 / 资料库 / 设置可跨次启动持久保存。⑤ **AI 模型配置更易用**：设置页每个服务商下方新增「配置方法」分步指引与控制台地址一键复制；**游客模式**选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且 API Key 留空时，默认使用作者提供的云端智谱免费额度（云函数 `medAi` 的 `guestFree` 通道，服务端代理、**密钥不下发到客户端也不在界面显示**）；填入自己的 API Key 则优先用自己的 Key，登录账号后不启用游客通道。
 
 **v0.2.0 更新**：① **桌面端自动更新**：Windows 桌面端启动 5 秒后自动检查新版本（「我的 → 设置 → 桌面端更新」也可手动检查），弹窗确认后下载 zip、校验 SHA-256、解压到临时目录，点「立即重启」由隐藏 PowerShell 脚本在本进程退出后覆盖程序目录并启动新版本；更新源优先 CloudBase 静态托管 `updates/desktop/latest.json`，未部署时自动回退 GitHub Releases 最新发布 API。② `scripts/port-core.mjs` 保护 APP 定制核心文件（`llm.js` / `qa.js` / `store.js`），重跑同步小程序核心时不再覆盖云端代理口令与反馈纠正记忆（候选写到 `scripts/port-candidates/` 供手动合并）。③ 安卓构建脚本支持正式签名参数（`-Keystore` / `-StorePass` / `-KeyAlias` / `-KeyPass` 或 `MED_ANDROID_*` 环境变量），默认仍为 debug 证书；本 Release 的 APK 已改用正式签名证书签名（证书 SHA-256 指纹 `57:B5:1C:4F:…:B7:96`），此前 debug 签名版需先卸载再安装。④ 同步小程序端文献速递新增的「文章类型 / 期刊名」筛选核心逻辑（`src/core/utils/literature.js`）。
 
@@ -41,7 +41,7 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | 实验 | `src/pages/exp/exp.vue` 等 | 底部四模块之一，参考小程序移植：实验日程表与提醒开关、流程卡片（13 张教学流程 + 自建卡片、分类筛选与搜索）、实验知识、实验详情、安排实验日程 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
 | 我的 | `src/pages/me/me.vue` | 顶部账号卡片（游客模式 / 已登录邮箱 + 三端同步状态，点击进设置）、数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
-| 设置 | `src/pages/settings/settings.vue` | 账号与同步（游客模式说明、邮箱输入 + 发送验证码 + 验证码登录/自动注册；已登录显示邮箱、最近同步时间、立即同步、退出登录）；AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 检查更新 / 下载并更新，H5 与安卓不显示） |
+| 设置 | `src/pages/settings/settings.vue` | 账号与同步（游客模式说明、邮箱输入 + 发送验证码 + 验证码登录/自动注册；已登录显示邮箱、最近同步时间、立即同步、退出登录）；AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 检查更新 / 下载并更新，H5 与安卓不显示）；每个服务商下方展示「配置方法」分步指引与控制台地址一键复制；游客模式选智谱免费模型且 API Key 留空时自动走作者提供的云端智谱免费通道（`medAi` `guestFree`，密钥不明文暴露） |
 
 ---
 
@@ -87,7 +87,7 @@ med-cabin-app/
 │  └─ build.ps1                # 一键构建 + 签名 + 校验 → dist/android/med-cabin-android-v<版本>.apk
 ├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
 ├─ deploy/user-sync.sql        # 账号云同步 PG 表 user_sync + GRANT + RLS 策略（逐条执行，见「账号与同步」）
-├─ tests/run.mjs               # Node 离线回归测试（54 项）
+├─ tests/run.mjs               # Node 离线回归测试（56 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
 └─ package.json
@@ -122,7 +122,7 @@ npx --yes --package @cloudbase/cli@3.10.1 tcb hosting deploy ./dist/build/h5 -e 
 # 构建 App 资源（产物 dist/build/app，由 HBuilderX / uni-app 原生打包）
 npm run build:app
 
-# 运行 Node 离线回归测试（54 项）
+# 运行 Node 离线回归测试（56 项）
 npm test
 ```
 
@@ -186,9 +186,11 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 
 ## 首次使用配置
 
-1. **AI 模型**（`我的 → 设置 → AI 模型设置`）——两种方式二选一：
+1. **AI 模型**（`我的 → 设置 → AI 模型设置`）——页面会按当前服务商显示「配置方法」分步指引，并在下方提供服务商控制台地址一键复制；三种用法任选其一：
    - **自己的 API Key**：服务商选火山方舟（默认 `doubao-seed-evolving`）/ 智谱 / DeepSeek / 自定义（OpenAI 兼容 Base URL），填入自己的 API Key（只保存在本机）→ 点「保存」「测试连接」。
    - **云端代理（免自备 Key）**：打开「云端代理（免填自己的 API Key）」开关，填入**代理口令**并保存。口令获取方式：**关注作者公众号并发送「小程序API」**，按自动回复获取口令。口令由云端 `medAi` 校验（错误/缺失会返回明确提示，未配置口令时代理关闭），不随安装包分发；开启后问答与文献标题翻译都走 `medAi`，无需填写 API Key。代理模式下 API Key 可留空。
+   - **游客模式 · 智谱免费通道（免注册、免填 Key）**：未登录账号（游客模式）时，服务商选「智谱 BigModel」、模型选免费模型（`GLM-4.7-Flash` / `GLM-4.6V-Flash`）且 API Key 留空 → 自动使用作者提供的云端智谱免费额度：客户端只发送 `guestFree:true` + 模型名，**不携带任何密钥**；云函数 `medAi` 仅允许这两个免费模型（单实例 40 次/分钟基础限流），使用云函数环境变量 `ZHIPU_API_KEY` 代调，密钥只存云端，不写进客户端代码 / 仓库 / 安装包 / 界面。填入自己的 API Key 保存后优先用自己的 Key 直连；登录账号后不启用游客通道。若云端未配置 `ZHIPU_API_KEY` 或额度用尽，会提示暂不可用并引导填写自己的 Key。
+     - **运维配置（不随客户端分发）**：把智谱 Key 写入本机 `cloudfunctions/medAi/secrets.local.json` 的 `ZHIPU_API_KEY` 字段，并同步到 gitignored 的 `cloudfunctions/medAi/cloudbaserc.json` 的 `functions[0].envVariables.ZHIPU_API_KEY`（保留 `ARK_API_KEY` / `PROXY_PASSCODE`），再 `tcb fn deploy medAi --cwd cloudfunctions/medAi --dir cloudfunctions/medAi -e med-cabin-d4ge2uvfy41e2e806 --force`；可用 `tcb fn invoke medAi --params '{"action":"ping"}'` 查看 `guestFree:true`。
 2. **云端接入**（普通用户无需操作）
    - 环境 ID `med-cabin-d4ge2uvfy41e2e806`、网关 `https://med-cabin-d4ge2uvfy41e2e806.api.tcloudbasegateway.com` 与 **Publishable Key** 已内置在 Release 的安装包 / 线上网页里，设置页不再显示「云端接入」卡片。
    - **自行从源码构建时**：把 `VITE_MED_CLOUDBASE_KEY=<Publishable Key>` 写入不提交的 `.env.production.local` 再 `npm run build:h5`（CloudBase 控制台 → 身份认证 → API Key 管理 → 创建 Publishable Key，匿名、可在客户端使用）；若未设置该变量，设置页会自动出现「云端接入」卡片供手动填入。
@@ -256,6 +258,7 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 - **资料文件选择**：`services/library.js` 的 `pickFile()` 走 H5 的 `uni.chooseFile`；安卓 WebView 壳的 `MainActivity` 已实现 `onShowFileChooser` / `onActivityResult` 文件选择回调（待真机验证）；若自行用 HBuilderX 原生打包（`npm run build:app`），需接入 `plus.io` 原生文件选择器。
 - **AI 问答有两种方式**：① 填自己的模型 API Key（直连火山方舟 / 智谱 / DeepSeek / 自定义接口）；② 打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取），免自备 Key。未配置时会在问答页、文献页顶部提示并给出「去设置」入口。代理口令是校验凭证而不是 API Key，云端真正的模型 Key 只保存在云函数环境变量里；口令可更换，泄露后可重新生成并通知用户。
 - **`wx.cloud.extend.AI` 免 Key 通道（成长计划）仅微信小程序可用**：APP 端设置页不列出该服务商，而是提供功能等价的「云端代理 + 代理口令」；旧版本存下的成长计划设置会在启动时自动迁移为「火山方舟（豆包）+ `doubao-seed-evolving`」，旧版本存下的无口令代理设置会自动关闭并提示填写口令。
+- **游客模式 · 智谱免费通道的边界**：仅对「未登录账号」+「服务商智谱」+「免费模型 GLM-4.7-Flash / GLM-4.6V-Flash」+「本机 API Key 留空」生效；智谱服务商的可见模型只有这两个免费模型，自填其他模型 ID 不会走免费通道；免费额度受智谱账号限流（常见 429/1305 访问量过大）与云函数单实例 40 次/分钟限流约束，额度用尽会提示稍后再试或填写自己的 Key；登录更早的版本不会使用该通道。
 - **游客数据仅本机 / 账号同步边界**：游客模式数据只存本机；登录邮箱账号后仅同步「资料库元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置」，不含资料原文件与任何密钥；同步为启动/手动/写入后 2.5 秒防抖触发的批量合并，不是实时逐条同步；多端同时离线修改同一设置项或同一天笔记时以后合并/较长文本为准；暂无账号注销/换绑邮箱界面（需在 CloudBase 控制台处理）。
 - **网页版匿名调用云函数**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读接口 + 反馈写入）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；`medAi` 虽放通网关匿名访问，但函数内强制校验代理口令并限流，没有口令无法消耗模型额度。如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
 - **问答反馈的边界**：AI 反馈（👍/👎 + 纠正说明）保存在本机 `med_feedback_v1`，只对词元匹配的相似问题生效，作为 prompt 里的「纠正记忆」提醒模型；它不能替代检索到的原文依据（资料片段不足时模型仍不会编造）。作者反馈写入云端 `feedback/<日期>/`，目前需在 CloudBase 控制台 / CLI 查看，APP 内未做作者后台。

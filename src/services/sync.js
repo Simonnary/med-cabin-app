@@ -25,6 +25,64 @@ const listeners = new Set();
 let suppress = false;
 let pushTimer = null;
 let syncPromise = null;
+let watchTimer = null;
+let lastSig = '';
+
+// 本地同步数据轻量签名：用于检测本地写入并自动上传。
+// 说明：uni-app H5 编译后 core 层的 wx.*Storage 走 uni 自己的存储（不经过 platform/storage.js 的变更钩子），
+// 所以除钩子外再用每 4 秒一次的轻量签名对比兜底（仅登录后运行）。
+function computeDataSignature() {
+  try {
+    const docs = store.getDocs();
+    const docSig = docs.map((d) => d.id + ':' + (d.chunkCount || 0) + ':' + (d.status || '')).join(',');
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const qa = arr(wx.getStorageSync(KEYS.qa));
+    const lastQa = qa.length ? qa[qa.length - 1] : null;
+    const wrong = arr(wx.getStorageSync(KEYS.wrong));
+    const fav = arr(wx.getStorageSync(KEYS.fav));
+    const stats = wx.getStorageSync(KEYS.stats) || {};
+    const journalRaw = wx.getStorageSync(KEYS.journal);
+    const journal = journalRaw && typeof journalRaw === 'object' && !Array.isArray(journalRaw) ? journalRaw : {};
+    const feedback = arr(wx.getStorageSync(KEYS.feedback));
+    const lastFb = feedback.length ? feedback[feedback.length - 1] : null;
+    const settings = store.getSettings();
+    return JSON.stringify({
+      d: docSig,
+      q: qa.length + '|' + (lastQa ? String(lastQa.id || '') + '|' + String(lastQa.answer || '').length + '|' + (lastQa.createdAt || 0) : ''),
+      w: wrong.length + '|' + ((wrong[0] && wrong[0].createdAt) || 0),
+      f: fav.length + '|' + ((fav[0] && fav[0].createdAt) || 0),
+      s: stats && typeof stats === 'object'
+        ? [stats.totalAnswered || 0, stats.totalCorrect || 0, stats.roundsPlayed || 0, stats.bestStreak || 0, (stats.daysPlayed || []).length].join('|')
+        : '',
+      j: Object.keys(journal).sort().map((k) => k + ':' + String(journal[k] || '').length).join(','),
+      fb: feedback.length + '|' + (lastFb ? (lastFb.updatedAt || lastFb.createdAt || 0) : 0),
+      st: [settings.provider, settings.model, settings.updatedAt || 0, JSON.stringify(settings.homeModules || {}), JSON.stringify(settings.moduleOrder || [])].join('|'),
+    });
+  } catch (e) {
+    return '';
+  }
+}
+
+function startWatcher() {
+  if (watchTimer) return;
+  lastSig = computeDataSignature();
+  watchTimer = setInterval(() => {
+    if (!state.loggedIn || suppress || state.syncing) return;
+    const sig = computeDataSignature();
+    if (sig && sig !== lastSig) {
+      lastSig = sig;
+      schedulePush();
+    }
+  }, 4000);
+}
+
+function stopWatcher() {
+  if (watchTimer) {
+    clearInterval(watchTimer);
+    watchTimer = null;
+  }
+  lastSig = '';
+}
 
 function notify() {
   const snapshot = getState();
@@ -96,7 +154,10 @@ export async function initSync() {
       state.email = s.email || '';
     } catch (e) { /* ignore */ }
     notify();
-    if (state.loggedIn) syncNow({ reason: 'startup' }).catch(() => { /* ignore */ });
+    if (state.loggedIn) {
+      startWatcher();
+      syncNow({ reason: 'startup' }).catch(() => { /* ignore */ });
+    }
   }
   return getState();
 }
@@ -119,6 +180,7 @@ export async function loginWithCode(code) {
   state.loggedIn = true;
   state.uid = who.uid || '';
   state.email = who.email || '';
+  startWatcher();
   notify();
   let summary = null;
   let syncError = '';
@@ -134,6 +196,7 @@ export async function loginWithCode(code) {
 
 export async function logout() {
   clearPushTimer();
+  stopWatcher();
   await auth.signOut();
   state.loggedIn = false;
   state.uid = '';
@@ -304,6 +367,7 @@ export function syncNow() {
       try {
         wx.setStorageSync(KEYS.state, { lastSyncAt: now, lastKeys: localKeysOf(merged) });
       } catch (e) { /* ignore */ }
+      lastSig = computeDataSignature();
       return {
         ok: true,
         at: now,

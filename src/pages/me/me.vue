@@ -144,7 +144,8 @@ function refresh() {
   hasKey.value = query.hasApiKey(settings);
   const proxyReady = !!(settings.cloudProxy && String(settings.proxyToken || '').trim());
   const ownKey = !!(settings.apiKey && String(settings.apiKey).trim());
-  keyState.value = proxyReady ? '云端代理已配置（代理口令）' : (ownKey ? 'API Key 已配置' : '未配置 AI 模型');
+  const guestFree = llm.isGuestFreeActive(settings);
+  keyState.value = proxyReady ? '云端代理已配置（代理口令）' : (ownKey ? 'API Key 已配置' : (guestFree ? '游客免费通道（智谱 GLM，作者提供）' : '未配置 AI 模型'));
 }
 
 function goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }); }

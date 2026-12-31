@@ -58,12 +58,17 @@ export function hasProxyPasscode(settings) {
 export function hasApiKey(settings) {
   if (!settings) return false;
   if (settings.apiKey && String(settings.apiKey).trim()) return true;
+  // 游客模式选择智谱免费模型且未填自己的 Key：默认走作者提供的云端免费通道
+  if (llm.isGuestFreeActive(settings)) return true;
   return settings.provider !== 'cloudbase' && hasProxyPasscode(settings);
 }
 
 // 把大模型调用失败翻译成 APP 用户能照着做的提示
 export function friendlyAiError(err) {
   const msg = String((err && err.message) || err || '');
+  if (/GUEST_FREE|免费通道/.test(msg)) {
+    return msg; // 云端免费通道已返回可照做的中文提示
+  }
   if (/代理口令|BAD_PASSCODE|PROXY_DISABLED/.test(msg)) {
     return '云端代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 云端代理」填写口令（关注公众号并发送「小程序API」可获取口令），或关闭「云端代理」改用自己的 API Key 直连';
   }

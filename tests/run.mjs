@@ -389,6 +389,67 @@ await checkAsync('llm 云端代理：携带 proxyToken、缺口令本地拒绝�
     if (orig) wx.cloud.callFunction = orig; else delete wx.cloud.callFunction;
   }
 });
+const llmCore = (await import('../src/core/utils/llm.js')).default;
+check('llm 游客模式智谱免费模型判定与 hasApiKey / canVision', () => {
+  // 非 zhipu / 非免费模型 / 已填自己的 Key 都不走游客免费通道
+  assert.equal(llmCore.isGuestFreeModel({ provider: 'zhipu', model: 'glm-4.7-flash' }), true);
+  assert.equal(llmCore.isGuestFreeModel({ provider: 'zhipu', model: 'glm-4.6v-flash' }), true);
+  assert.equal(llmCore.isGuestFreeModel({ provider: 'zhipu' }), true); // 默认模型 glm-4.7-flash
+  assert.equal(llmCore.isGuestFreeModel({ provider: 'zhipu', model: 'glm-4-plus' }), false);
+  assert.equal(llmCore.isGuestFreeModel({ provider: 'ark', model: 'glm-4.7-flash' }), false);
+  assert.equal(llmCore.isGuestFreeActive({ provider: 'zhipu', model: 'glm-4.7-flash', apiKey: '' }), true);
+  assert.equal(llmCore.isGuestFreeActive({ provider: 'zhipu', model: 'glm-4.7-flash', apiKey: 'sk-user' }), false);
+  assert.equal(llmCore.isGuestFreeActive({ provider: 'zhipu', model: 'glm-4-plus', apiKey: '' }), false);
+  assert.equal(llmCore.isGuestFreeActive({ provider: 'ark', model: 'doubao-seed-evolving', apiKey: '' }), false);
+  // 游客模式选智谱免费模型且没填 Key：视为已配置，允许问答 / 图片识字（视觉模型同属免费通道）
+  assert.equal(query.hasApiKey({ provider: 'zhipu', model: 'glm-4.7-flash', apiKey: '' }), true);
+  assert.equal(query.hasApiKey({ provider: 'zhipu', model: 'glm-4.7-flash', apiKey: 'sk-x' }), true);
+  assert.equal(query.hasApiKey({ provider: 'zhipu', model: 'glm-4-plus', apiKey: '' }), false);
+  assert.equal(llmCore.canVision({ provider: 'zhipu', model: 'glm-4.7-flash', apiKey: '' }), true);
+});
+await checkAsync('llm 游客免费通道：调用 medAi guestFree，不传任何 Key / 口令', async () => {
+  const calls = [];
+  const orig = wx.cloud && wx.cloud.callFunction;
+  wx.cloud = wx.cloud || {};
+  let nextResult = { ok: true, content: 'ok-guest', model: 'glm-4.7-flash', engine: '智谱 GLM（游客免费通道）' };
+  wx.cloud.callFunction = (opts) => {
+    calls.push(opts.data);
+    opts.success({ result: nextResult });
+  };
+  try {
+    const settings = { provider: 'zhipu', model: 'glm-4.7-flash', apiKey: '', cloudProxy: false };
+    const res = await llmCore.chat({ settings, messages: [{ role: 'user', content: 'hi' }], maxTokens: 120 });
+    assert.equal(res.content, 'ok-guest');
+    assert.ok(res.engine.includes('游客免费通道'));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].action, 'chat');
+    assert.equal(calls[0].provider, 'zhipu');
+    assert.equal(calls[0].model, 'glm-4.7-flash');
+    assert.equal(calls[0].guestFree, true);
+    assert.ok(!('proxyToken' in calls[0]), '游客免费通道请求不应携带代理口令');
+    assert.ok(!('apiKey' in calls[0]), '游客免费通道请求不应携带任何 API Key');
+    // 填入自己的 Key 时优先直连（不走游客通道）
+    let directUrl = '';
+    const origReq = wx.request;
+    wx.request = (o) => { directUrl = o.url; o.success({ statusCode: 200, data: { choices: [{ message: { content: 'ok-direct' } }], model: 'glm-4.7-flash' } }); };
+    try {
+      const res2 = await llmCore.chat({ settings: { provider: 'zhipu', model: 'glm-4.7-flash', apiKey: 'sk-user' }, messages: [{ role: 'user', content: 'hi' }] });
+      assert.equal(res2.content, 'ok-direct');
+      assert.ok(directUrl.includes('open.bigmodel.cn'));
+      assert.equal(calls.length, 1, '填自己的 Key 不应调用云端免费通道');
+    } finally {
+      wx.request = origReq;
+    }
+    // 云端未配置智谱 Key / 限流时返回可读提示
+    nextResult = { ok: false, code: 'GUEST_FREE_KEY_MISSING', error: '游客免费通道暂不可用：云端尚未配置智谱 API Key，请稍后在「设置 → AI 模型设置」填写自己的 API Key' };
+    let msg = '';
+    try { await llmCore.chat({ settings, messages: [{ role: 'user', content: 'hi' }] }); } catch (e) { msg = e.message; }
+    assert.ok(msg.includes('免费通道') && msg.includes('API Key'), msg);
+    assert.ok(query.friendlyAiError(new Error(msg)).includes('免费通道'));
+  } finally {
+    if (orig) wx.cloud.callFunction = orig; else delete wx.cloud.callFunction;
+  }
+});
 check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判定 / 翻译开关', () => {
   litSvc.saveZhCache({ '111': '高血压新指南' });
   assert.equal(litSvc.loadZhCache()['111'], '高血压新指南');

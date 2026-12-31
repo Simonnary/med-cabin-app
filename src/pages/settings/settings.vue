@@ -35,7 +35,7 @@
     <view class="card">
       <view class="title">AI 模型设置</view>
       <view class="sub">知识库问答、AI 标题翻译、AI 文献解读都使用这里配置的大模型</view>
-      <view class="warn-tip">两种用法任选其一：① 填写自己的 API Key 直连（火山方舟 / DeepSeek / 智谱均可）；② 开启下方「云端代理」并填写代理口令，由云端 medAi 使用已配置的豆包模型代调，无需本机 Key。刷题、教材知识库、文献检索不需要 AI 配置。</view>
+      <view class="warn-tip">三种用法任选其一：① 填写自己的 API Key 直连（火山方舟 / DeepSeek / 智谱均可）；② 开启下方「云端代理」并填写代理口令，由云端 medAi 代调；③ 游客模式选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且 API Key 留空时，默认使用作者提供的云端免费额度（云端安全代理，密钥不对外暴露）。刷题、教材知识库、文献检索不需要 AI 配置。</view>
 
       <view class="field-label">服务商</view>
       <picker :range="providerNames" :value="providerIndex" @change="onProviderChange">
@@ -56,14 +56,19 @@
         <input class="input" v-model="baseUrl" placeholder="https://api.siliconflow.cn/v1" />
       </template>
 
-      <view class="field-label">API Key <text v-if="supportsProxy && cloudProxy" class="muted">（开启云端代理后可不填）</text></view>
-      <input class="input" v-model="apiKey" password :placeholder="supportsProxy && cloudProxy ? '已开启云端代理，无需填写自己的 Key' : '粘贴服务商的 API Key'" />
+      <view class="guest-free-box" v-if="guestFreeActive">
+        <view class="guest-free-title">游客模式 · 智谱免费通道已启用</view>
+        <view class="muted">当前选择的 {{ model }} 无需填写 API Key，将使用作者提供的云端智谱免费额度（由云服务端安全代理调用，密钥不会下发到客户端，也不会在界面显示）。想用自己的额度时，在下方填入自己的 API Key 保存即可覆盖。</view>
+      </view>
 
-      <view v-if="supportsProxy" class="proxy-box">
+      <view class="field-label">API Key <text v-if="guestFreeActive" class="muted">（游客模式可留空）</text><text v-else-if="supportsProxy && cloudProxy" class="muted">（开启云端代理后可不填）</text></view>
+      <input class="input" v-model="apiKey" password :placeholder="apiKeyPlaceholder" />
+
+      <view v-if="supportsProxy && !guestFreeActive" class="proxy-box">
         <view class="switch-row">
           <view class="grow">
             <view class="switch-title">云端代理（免填自己的 API Key）</view>
-            <view class="muted">由云函数 medAi 用云端已配置的豆包模型代调，需要代理口令。口令获取：关注作者公众号并发送「小程序API」，把回复的口令粘贴到下方。</view>
+            <view class="muted">由云函数 medAi 用云端已配置的模型代调，需要代理口令。口令获取：关注作者公众号并发送「小程序API」，把回复的口令粘贴到下方。</view>
           </view>
           <switch :checked="cloudProxy" color="#5b5bd6" @change="onProxyChange" />
         </view>
@@ -72,6 +77,15 @@
           <input class="input" v-model="proxyToken" password placeholder="粘贴公众号「小程序API」回复的代理口令" />
           <view class="muted tip">开启云端代理时无需填写自己的 API Key；保存后点「测试连接」可验证口令与云端模型是否可用。口令仅保存在本机设置中，不随安装包分发。</view>
         </template>
+      </view>
+
+      <view class="guide-box">
+        <view class="guide-title">配置方法（{{ curProvider.name }}）</view>
+        <view class="guide-step" v-for="(step, si) in curProvider.guide" :key="si">{{ step }}</view>
+        <view class="guide-link" v-if="curProvider.consoleUrl">
+          <text class="muted">控制台地址：{{ curProvider.consoleUrl }}</text>
+          <text class="link-btn" @click="copyConsoleUrl">复制地址</text>
+        </view>
       </view>
 
       <view class="row btn-row">
@@ -209,14 +223,16 @@ function saveModel() {
   };
   if (p.custom) payload.baseUrl = String(baseUrl.value || '').trim();
   if (!payload.model) { uni.showToast({ title: '请填写模型 ID', icon: 'none' }); return; }
-  if (useProxy) {
-    if (!payload.proxyToken) {
-      uni.showToast({ title: '请填写代理口令', icon: 'none' });
+  if (!guestFreeActive.value) {
+    if (useProxy) {
+      if (!payload.proxyToken) {
+        uni.showToast({ title: '请填写代理口令', icon: 'none' });
+        return;
+      }
+    } else if (!String(payload.apiKey || '').trim()) {
+      uni.showToast({ title: '请填写 API Key，或开启云端代理', icon: 'none' });
       return;
     }
-  } else if (!String(payload.apiKey || '').trim()) {
-    uni.showToast({ title: '请填写 API Key，或开启云端代理', icon: 'none' });
-    return;
   }
   try {
     store.saveSettings(payload);
@@ -229,13 +245,15 @@ function saveModel() {
 async function testModel() {
   if (testing.value) return;
   const useProxy = supportsProxy.value && !!cloudProxy.value;
-  if (useProxy && !String(proxyToken.value || '').trim()) {
-    uni.showToast({ title: '请先填写代理口令', icon: 'none' });
-    return;
-  }
-  if (!useProxy && !String(apiKey.value || '').trim()) {
-    uni.showToast({ title: '请先填写 API Key', icon: 'none' });
-    return;
+  if (!guestFreeActive.value) {
+    if (useProxy && !String(proxyToken.value || '').trim()) {
+      uni.showToast({ title: '请先填写代理口令', icon: 'none' });
+      return;
+    }
+    if (!useProxy && !String(apiKey.value || '').trim()) {
+      uni.showToast({ title: '请先填写 API Key', icon: 'none' });
+      return;
+    }
   }
   testing.value = true;
   try {
@@ -407,6 +425,28 @@ const loggingIn = ref(false);
 const authMsg = ref('');
 let unsubscribeAuth = null;
 
+// 游客模式 + 智谱免费模型（且未填自己的 API Key）→ 默认走作者提供的云端免费通道
+const guestFreeActive = computed(() => {
+  if (authState.value.loggedIn) return false;
+  if (!curProvider.value || curProvider.value.id !== 'zhipu') return false;
+  if (String(apiKey.value || '').trim()) return false;
+  return !!llm.isGuestFreeModel({ provider: 'zhipu', model: model.value });
+});
+const apiKeyPlaceholder = computed(() => {
+  if (guestFreeActive.value) return '游客模式可留空（默认使用作者提供的智谱免费额度）';
+  if (supportsProxy.value && cloudProxy.value) return '已开启云端代理，无需填写自己的 Key';
+  return '粘贴服务商的 API Key';
+});
+
+function copyConsoleUrl() {
+  const url = (curProvider.value && curProvider.value.consoleUrl) || '';
+  if (!url) return;
+  uni.setClipboardData({
+    data: url,
+    success: () => uni.showToast({ title: '已复制控制台地址', icon: 'none' }),
+  });
+}
+
 const lastSyncText = computed(() => {
   if (!lastSyncAt.value) return '尚未同步';
   const d = new Date(lastSyncAt.value);
@@ -526,6 +566,13 @@ onUnmounted(() => {
 .switch-row { display: flex; align-items: center; margin-top: 20rpx; gap: 16rpx; }
 .proxy-box { margin-top: 20rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #f7f7ff; border: 1rpx solid #e4e4fb; }
 .proxy-box .switch-row { margin-top: 0; }
+.guest-free-box { margin-top: 20rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #eefaf4; border: 1rpx solid #bfe8d5; }
+.guest-free-title { font-size: 28rpx; font-weight: 600; color: #0e7c66; margin-bottom: 8rpx; }
+.guide-box { margin-top: 22rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: #f7f8fb; border: 1rpx solid #e8eaf2; }
+.guide-title { font-size: 26rpx; font-weight: 600; color: #333333; margin-bottom: 10rpx; }
+.guide-step { font-size: 24rpx; color: #4b5563; line-height: 1.7; margin-bottom: 4rpx; }
+.guide-link { margin-top: 10rpx; display: flex; flex-wrap: wrap; gap: 12rpx; align-items: center; font-size: 24rpx; }
+.link-btn { color: #5b5bd6; font-weight: 600; }
 .switch-title { font-size: 28rpx; font-weight: 600; }
 .btn-row { margin-top: 22rpx; gap: 16rpx; }
 .code-line { background: #f5f6fa; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; color: #4b5563; word-break: break-all; }
