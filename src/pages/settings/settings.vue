@@ -1,5 +1,36 @@
 <template>
   <view class="page settings-page">
+    <!-- ============ 账号与同步（游客模式 / 邮箱验证码登录） ============ -->
+    <view class="card">
+      <view class="title">账号与同步</view>
+      <template v-if="!authState.loggedIn">
+        <view class="sub">当前为游客模式：数据只保存在本机。登录后可在网页 / 电脑 / 安卓之间同步学习记录、刷题错题收藏、问答历史、资料库文字片段与设置（API Key 等密钥永不上云）。</view>
+        <view class="field-label">邮箱</view>
+        <input class="input" v-model="email" type="text" placeholder="name@example.com（首次登录自动注册）" :disabled="otpSending || loggingIn" />
+        <view class="row btn-row">
+          <view class="btn btn-primary" @click="sendCode">{{ otpSending ? '发送中…' : (codeSent ? '重新发送验证码' : '发送验证码') }}</view>
+        </view>
+        <template v-if="codeSent">
+          <view class="field-label">邮箱验证码</view>
+          <input class="input" v-model="code" type="number" :maxlength="8" placeholder="输入邮箱收到的验证码" />
+          <view class="row btn-row">
+            <view class="btn btn-primary" @click="verifyCode">{{ loggingIn ? '登录中…' : '登录 / 注册' }}</view>
+          </view>
+          <view class="muted tip">新邮箱会自动创建账号，无需设置密码；验证码 10 分钟内有效。</view>
+        </template>
+      </template>
+      <template v-else>
+        <view class="muted tip">已登录：{{ authState.email || '（邮箱账号）' }}</view>
+        <view class="muted tip">最近同步：{{ lastSyncText }}</view>
+        <view class="row btn-row">
+          <view class="btn btn-primary" @click="syncNowManual">{{ syncing ? '同步中…' : '立即同步' }}</view>
+          <view class="btn btn-ghost" @click="logoutAccount">退出登录</view>
+        </view>
+        <view class="muted tip">同步内容：资料库元数据与文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置；退出后回到游客模式，本机数据保留。</view>
+      </template>
+      <view class="muted tip" v-if="authMsg">{{ authMsg }}</view>
+    </view>
+
     <!-- ============ AI 模型设置 ============ -->
     <view class="card">
       <view class="title">AI 模型设置</view>
@@ -98,13 +129,15 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import store from '../../core/utils/store.js';
 import llm from '../../core/utils/llm.js';
 import journalRank from '../../core/utils/journal-rank.js';
 import { getCloudConfig, setCloudConfig, callFunction, DEFAULT_PUBLISHABLE_KEY } from '../../platform/cloud.js';
 import { appProviders } from '../../platform/app-env.js';
+import { isValidEmail } from '../../platform/auth.js';
+import sync from '../../services/sync.js';
 
 // 官方构建已内置 CloudBase Publishable Key（环境 ID / 网关也是常量），普通用户无需也不可能需要改；
 // 只有从源码自行构建、未设置 VITE_MED_CLOUDBASE_KEY 的版本才显示「云端接入」卡片。
@@ -362,12 +395,125 @@ async function installDesktopUpdate() {
   }
 }
 
+// ---------- 账号与同步（游客模式 → 邮箱验证码登录 / 三端同步） ----------
+const authState = ref({ loggedIn: false, email: '', uid: '' });
+const lastSyncAt = ref(0);
+const syncing = ref(false);
+const email = ref('');
+const code = ref('');
+const codeSent = ref(false);
+const otpSending = ref(false);
+const loggingIn = ref(false);
+const authMsg = ref('');
+let unsubscribeAuth = null;
+
+const lastSyncText = computed(() => {
+  if (!lastSyncAt.value) return '尚未同步';
+  const d = new Date(lastSyncAt.value);
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+});
+
+function refreshAuth() {
+  const s = sync.getState();
+  authState.value = { loggedIn: !!s.loggedIn, email: s.email || '', uid: s.uid || '' };
+  lastSyncAt.value = s.lastSyncAt || 0;
+  syncing.value = !!s.syncing;
+}
+
+async function sendCode() {
+  if (otpSending.value || loggingIn.value) return;
+  const addr = String(email.value || '').trim().toLowerCase();
+  if (!isValidEmail(addr)) { authMsg.value = '请输入正确的邮箱地址'; return; }
+  otpSending.value = true;
+  authMsg.value = '';
+  try {
+    await sync.sendEmailCode(addr);
+    email.value = addr;
+    codeSent.value = true;
+    authMsg.value = '验证码已发送到 ' + addr + '，请查收邮箱（也看看垃圾箱），10 分钟内有效。';
+  } catch (e) {
+    authMsg.value = (e && e.message) || '发送验证码失败，请稍后重试';
+  } finally {
+    otpSending.value = false;
+  }
+}
+
+async function verifyCode() {
+  if (loggingIn.value) return;
+  const token = String(code.value || '').trim();
+  if (!/^\d{4,8}$/.test(token)) { authMsg.value = '请输入邮箱收到的验证码'; return; }
+  loggingIn.value = true;
+  authMsg.value = '正在登录并同步数据，请稍候…';
+  try {
+    const r = await sync.loginWithCode(token);
+    code.value = '';
+    codeSent.value = false;
+    refreshAuth();
+    if (r && r.syncError) {
+      authMsg.value = '登录成功，但首次同步失败：' + r.syncError;
+    } else {
+      const c = r && r.summary && r.summary.counts;
+      authMsg.value = '登录成功' + (c ? ('，已同步：资料 ' + c.docs + ' 份、问答 ' + c.qa + ' 条、错题 ' + c.wrong + ' 道、收藏 ' + c.fav + ' 道') : '');
+    }
+  } catch (e) {
+    authMsg.value = (e && e.message) || '登录失败，请重试';
+  } finally {
+    loggingIn.value = false;
+    refreshAuth();
+  }
+}
+
+async function syncNowManual() {
+  if (syncing.value) return;
+  syncing.value = true;
+  authMsg.value = '正在同步…';
+  try {
+    const r = await sync.syncNow();
+    lastSyncAt.value = Date.now();
+    const n = r && r.pushed ? r.pushed.length : 0;
+    authMsg.value = n ? ('同步完成（上传 ' + n + ' 项变更）') : '同步完成（云端与本机已是最新）';
+  } catch (e) {
+    authMsg.value = '同步失败：' + ((e && e.message) || '请稍后重试');
+  } finally {
+    syncing.value = false;
+    refreshAuth();
+  }
+}
+
+function logoutAccount() {
+  uni.showModal({
+    title: '退出登录',
+    content: '退出后回到游客模式，本机数据保留；之后在其它端登录同一邮箱即可继续同步。',
+    confirmText: '退出',
+    cancelText: '取消',
+    success: async (res) => {
+      if (!res.confirm) return;
+      try {
+        await sync.logout();
+        codeSent.value = false;
+        code.value = '';
+        authMsg.value = '已退出登录（游客模式）';
+      } catch (e) {
+        authMsg.value = '退出失败，请重试';
+      }
+      refreshAuth();
+    },
+  });
+}
+
 onShow(async () => {
   if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
   loadFromSettings();
   loadCloud();
   loadEs();
   initDesktopUpdate();
+  refreshAuth();
+  if (!unsubscribeAuth) unsubscribeAuth = sync.onStateChange(refreshAuth);
+});
+
+onUnmounted(() => {
+  if (unsubscribeAuth) { unsubscribeAuth(); unsubscribeAuth = null; }
 });
 </script>
 

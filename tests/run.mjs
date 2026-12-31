@@ -695,6 +695,171 @@ await checkAsync('检查更新 / 下载 / SHA-256 校验 / 解压 全链路（�
   }
 });
 
+// ---------- 12. 账号云同步（sync-core 纯逻辑 + 本地墓碑/设置时间戳） ----------
+group('账号云同步（游客本地 / 邮箱账号三端同步）');
+const syncCore = (await import('../src/services/sync-core.js')).default;
+const authMod = (await import('../src/platform/auth.js')).default;
+
+check('isValidEmail 邮箱格式校验', () => {
+  assert.equal(authMod.isValidEmail('student@example.com'), true);
+  assert.equal(authMod.isValidEmail(' a.b+1@sub.example.cn '), true);
+  assert.equal(authMod.isValidEmail(''), false);
+  assert.equal(authMod.isValidEmail('abc'), false);
+  assert.equal(authMod.isValidEmail('a@b'), false);
+  assert.equal(authMod.isValidEmail('a b@c.com'), false);
+});
+
+check('sanitizeSettings 只保留非敏感设置，绝不包含密钥字段', () => {
+  const clean = syncCore.sanitizeSettings({
+    provider: 'ark', model: 'doubao-seed-evolving', apiKey: 'SECRET_KEY', proxyToken: 'PROXY', cloudProxy: true,
+    baseUrl: 'https://x/v1', keys: { ark: 'SECRET_KEY' }, updatedAt: 123,
+    homeModules: { textbook: true, experiments: false, literature: true },
+    moduleOrder: ['literature', 'textbook', 'experiments'],
+  });
+  assert.equal(clean.provider, 'ark');
+  assert.equal(clean.model, 'doubao-seed-evolving');
+  assert.equal(clean.updatedAt, 123);
+  assert.deepEqual(clean.homeModules, { textbook: true, experiments: false, literature: true });
+  assert.deepEqual(clean.moduleOrder, ['literature', 'textbook', 'experiments']);
+  const json = JSON.stringify(clean);
+  assert.ok(!json.includes('SECRET'), '不能包含 API Key');
+  assert.ok(!json.includes('PROXY'), '不能包含代理口令');
+  assert.ok(!('apiKey' in clean) && !('keys' in clean) && !('proxyToken' in clean) && !('cloudProxy' in clean) && !('baseUrl' in clean));
+});
+
+check('packChunks / unpackChunks 中文片段压缩往返一致', () => {
+  const chunks = [{ index: 0, page: 12, text: '高血压的分级标准：1 级 140-159 mmHg，2 级 160-179 mmHg。'.repeat(20) }];
+  const packed = syncCore.packChunks(chunks);
+  assert.equal(packed.gz, 1);
+  assert.equal(packed.count, 1);
+  assert.ok(packed.b64.length > 0);
+  assert.deepEqual(syncCore.unpackChunks(packed), chunks);
+  assert.deepEqual(syncCore.unpackChunks(null), []);
+  assert.deepEqual(syncCore.unpackChunks({ gz: 1, b64: '!!!bad' }), []);
+});
+
+check('detectLocalDeletions：上次同步后有、现在没有的条目记为墓碑', () => {
+  const last = { docs: ['d1', 'd2'], wrong: ['错题A', '错题B'], fav: ['收藏A'] };
+  const cur = { docs: ['d1'], wrong: ['错题A'], fav: [] };
+  const t = syncCore.detectLocalDeletions(cur, last, syncCore.emptyTombstones(), 999);
+  assert.equal(t.docs.d2, 999);
+  assert.ok(!t.docs.d1);
+  assert.equal(t.wrong['错题B'], 999);
+  assert.ok(!t.wrong['错题A']);
+  assert.equal(t.fav['收藏A'], 999);
+});
+
+check('mergeAll：资料/片段/问答/错题收藏/战绩/笔记/反馈/设置 合并 + 墓碑与密钥过滤', () => {
+  const local = {
+    docs: [
+      { id: 'd1', name: '远程资料', kind: 'pdf', createdAt: 100, chunkCount: 1 },
+      { id: 'd3', name: '本地资料', kind: 'pdf', createdAt: 400, chunkCount: 1 },
+    ],
+    chunks: { d1: [], d3: [{ index: 0, page: 2, text: '本地片段' }] },
+    qa: [
+      { id: 'q2', question: '问2', answer: '答2改', createdAt: 150 },
+      { id: 'q3', question: '问3', answer: '答3', createdAt: 250 },
+    ],
+    wrong: [{ id: 'w1', question: '错题1', createdAt: 200 }, { id: 'w2', question: '错题2', createdAt: 250 }],
+    fav: [{ id: 'f2', question: '收藏2', createdAt: 250 }],
+    stats: { totalAnswered: 12, totalCorrect: 9, roundsPlayed: 3, bestStreak: 3, daysPlayed: ['2026-12-31'], lastPlayDate: '2026-12-31' },
+    journal: { '2026-12-30': '本地笔记更详细一些', '2026-12-31': '本地新增' },
+    feedback: [
+      { id: 'fb1', createdAt: 100, updatedAt: 200, question: 'q', note: '更新' },
+      { id: 'fb2', createdAt: 150, updatedAt: 150, question: 'q2', note: 'n2' },
+    ],
+    settings: {
+      provider: 'ark', model: 'doubao-seed-evolving', apiKey: 'SECRET_KEY', keys: { ark: 'SECRET_KEY' }, proxyToken: 'PROXY',
+      cloudProxy: true, updatedAt: 100, homeModules: { textbook: true, experiments: false, literature: true },
+      moduleOrder: ['textbook', 'experiments', 'literature'],
+    },
+    tombstones: { docs: { d2: 500 }, wrong: {}, fav: {}, qaClearedAt: 0 },
+  };
+  const remote = {
+    docs: { docs: [{ id: 'd1', name: '远程资料', kind: 'pdf', createdAt: 100 }, { id: 'd2', name: '将删除', kind: 'pdf', createdAt: 50 }], deleted: {} },
+    'doc:d1': syncCore.packChunks([{ index: 0, page: 1, text: '远端片段' }]),
+    'doc:d2': syncCore.packChunks([{ index: 0, page: 1, text: '应被删除的片段' }]),
+    qa: { items: [{ id: 'q1', question: '问1', answer: '答1', createdAt: 200 }, { id: 'q2', question: '问2', answer: '答2', createdAt: 100 }], clearedAt: 0 },
+    quiz_wrong: { items: [{ id: 'w1', question: '错题1', createdAt: 300 }], deleted: {} },
+    quiz_fav: { items: [{ id: 'f1', question: '收藏1', createdAt: 300 }], deleted: {} },
+    quiz_stats: { totalAnswered: 10, totalCorrect: 8, roundsPlayed: 2, bestStreak: 4, daysPlayed: ['2026-12-30'], lastPlayDate: '2026-12-30' },
+    journal: { '2026-12-30': '远程笔记' },
+    feedback: [{ id: 'fb1', createdAt: 100, updatedAt: 100, question: 'q', note: '旧' }],
+    settings: syncCore.sanitizeSettings({ provider: 'zhipu', model: 'glm-4.7-flash', updatedAt: 500 }),
+  };
+  const r = syncCore.mergeAll(local, remote, 1000);
+  const m = r.merged;
+  // 资料：d1/d3 保留，d2 被墓碑删除；远端 d1 片段解压后合并并需写入本地
+  assert.deepEqual(m.docs.map((d) => d.id).sort(), ['d1', 'd3']);
+  assert.deepEqual(m.chunks.d1, [{ index: 0, page: 1, text: '远端片段' }]);
+  assert.deepEqual(m.chunks.d3, [{ index: 0, page: 2, text: '本地片段' }]);
+  assert.deepEqual(r.chunkWrites, ['d1']);
+  assert.ok(r.removedDocModules.includes('doc:d2'));
+  assert.equal(m.tombstones.docs.d2, 500);
+  // 问答：按 id 去重保留较新，按时间升序（与本地 QA 列表顺序一致）
+  assert.deepEqual(m.qa.map((q) => q.id), ['q2', 'q1', 'q3']);
+  assert.equal(m.qa.find((q) => q.id === 'q2').answer, '答2改');
+  // 错题/收藏：按 question 去重保留较新 + 并集
+  assert.equal(m.wrong.length, 2);
+  assert.equal(m.wrong.find((w) => w.question === '错题1').createdAt, 300);
+  assert.equal(m.fav.length, 2);
+  // 战绩：各计数取最大、打卡日并集
+  assert.equal(m.stats.totalAnswered, 12);
+  assert.equal(m.stats.totalCorrect, 9);
+  assert.equal(m.stats.roundsPlayed, 3);
+  assert.equal(m.stats.bestStreak, 4);
+  assert.deepEqual(m.stats.daysPlayed, ['2026-12-30', '2026-12-31']);
+  assert.equal(m.stats.lastPlayDate, '2026-12-31');
+  // 笔记：同一天保留更长文本
+  assert.equal(m.journal['2026-12-30'], '本地笔记更详细一些');
+  assert.equal(m.journal['2026-12-31'], '本地新增');
+  // 反馈：union，同 id 取 updatedAt 较新
+  assert.equal(m.feedback.length, 2);
+  assert.equal(m.feedback.find((f) => f.id === 'fb1').note, '更新');
+  // 设置：updatedAt 较新的远端胜出，且不含密钥
+  assert.equal(m.settings.provider, 'zhipu');
+  assert.equal(m.settings.updatedAt, 500);
+  assert.ok(!JSON.stringify(m.settings).includes('SECRET'));
+  assert.ok(!JSON.stringify(r.records.settings).includes('SECRET'));
+  assert.ok(!JSON.stringify(r.records.settings).includes('PROXY'));
+  // 上传模块记录
+  assert.ok(r.records['doc:d1'] && r.records['doc:d1'].gz === 1);
+  assert.ok(r.records['doc:d3'] && r.records['doc:d3'].gz === 1);
+  assert.equal(r.records.quiz_stats.totalAnswered, 12);
+});
+
+check('mergeAll：清空问答墓碑 clearedAt 会过滤旧问答，新问答保留', () => {
+  const r = syncCore.mergeAll(
+    { qa: [{ id: 'qNew', question: '新问', createdAt: 2000 }], tombstones: { qaClearedAt: 1500 } },
+    { qa: { items: [{ id: 'qOld', question: '旧问', createdAt: 1000 }, { id: 'qNew2', question: '另一新', createdAt: 1800 }], clearedAt: 0 } },
+    3000
+  );
+  assert.deepEqual(r.merged.qa.map((q) => q.id), ['qNew2', 'qNew']);
+  assert.equal(r.merged.tombstones.qaClearedAt, 1500);
+  assert.equal(r.records.qa.clearedAt, 1500);
+});
+
+check('deepEqual 忽略对象键顺序、区分类型', () => {
+  assert.equal(syncCore.deepEqual({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 }), true);
+  assert.equal(syncCore.deepEqual({ a: 1 }, { a: 2 }), false);
+  assert.equal(syncCore.deepEqual([1, 2], [2, 1]), false);
+  assert.equal(syncCore.deepEqual(null, {}), false);
+});
+
+check('store.removeDoc / clearQA 写入同步墓碑，saveSettings 写入 updatedAt', () => {
+  const id = 'doc_sync_tomb_test';
+  store.addDoc({ id, name: 't.txt', ext: 'txt', kind: 'txt', size: 5, path: '', createdAt: Date.now(), status: 'ready', charCount: 5, chunkCount: 1 });
+  store.saveChunks(id, [{ index: 0, page: null, text: 'hello' }]);
+  store.removeDoc(id);
+  const tomb = wx.getStorageSync('med_sync_tombstones_v1');
+  assert.ok(tomb && tomb.docs && tomb.docs[id] > 0, '删除资料应写入 docs 墓碑');
+  store.clearQA();
+  const tomb2 = wx.getStorageSync('med_sync_tombstones_v1');
+  assert.ok(tomb2.qaClearedAt > 0, '清空问答应写入 qaClearedAt');
+  const saved = store.saveSettings({ provider: 'ark', model: 'doubao-seed-evolving' });
+  assert.ok(saved.updatedAt > 0, '保存设置应写入 updatedAt');
+});
+
 // ---------- 汇总 ----------
 console.log('\n==========================================');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

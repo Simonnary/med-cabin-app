@@ -7,8 +7,30 @@ const CHUNK_PREFIX = 'med_chunks_v1:';
 const QA_KEY = 'med_qa_v1';
 const SETTINGS_KEY = 'med_settings_v1';
 const JOURNAL_KEY = 'med_journal_v1';
+const TOMBSTONE_KEY = 'med_sync_tombstones_v1';
 
 const MAX_QA = 60;
+
+// 账号同步用删除墓碑：本机删除的资料/清空问答记录会被记录，避免下次同步被云端旧数据「复活」
+function readTombstones() {
+  try {
+    const v = wx.getStorageSync(TOMBSTONE_KEY);
+    if (v && typeof v === 'object') return Object.assign({ docs: {}, wrong: {}, fav: {}, qaClearedAt: 0 }, v);
+  } catch (e) { /* ignore */ }
+  return { docs: {}, wrong: {}, fav: {}, qaClearedAt: 0 };
+}
+
+function writeTombstones(t) {
+  try { wx.setStorageSync(TOMBSTONE_KEY, t); } catch (e) { /* ignore */ }
+}
+
+function markDocDeleted(id) {
+  if (!id) return;
+  const t = readTombstones();
+  t.docs = t.docs || {};
+  t.docs[id] = Date.now();
+  writeTombstones(t);
+}
 
 function read(key, fallback) {
   try {
@@ -86,6 +108,7 @@ function removeDoc(id) {
   const next = list.filter(function (d) { return d.id !== id; });
   write(DOCS_KEY, next);
   deleteChunks(id);
+  markDocDeleted(id);
 }
 
 // ---------- 文本块（本地文件 med_data/chunks/<docId>.json） ----------
@@ -236,6 +259,9 @@ function upsertQA(item) {
 function clearQA(scopeDocId) {
   if (!scopeDocId) {
     write(QA_KEY, []);
+    const t = readTombstones();
+    t.qaClearedAt = Date.now();
+    writeTombstones(t);
     return;
   }
   const list = read(QA_KEY, []);
@@ -257,6 +283,7 @@ const DEFAULT_SETTINGS = {
   homeModules: { textbook: true, experiments: true, literature: true },
   // tabBar 模块排序（默认：知识库/实验/文献速递）；排第一位 = 启动默认 tab
   moduleOrder: ['textbook', 'experiments', 'literature'],
+  updatedAt: 0,
 };
 
 function getSettings() {
@@ -298,6 +325,7 @@ function saveSettings(patch) {
   next.homeModules = Object.assign({}, cur.homeModules || {}, (patch && patch.homeModules) || {});
   if (patch && patch.apiKey !== undefined) next.keys[next.provider] = patch.apiKey;
   next.apiKey = next.keys[next.provider] || '';
+  next.updatedAt = Date.now();
   const res = write(SETTINGS_KEY, next);
   if (!res.ok) throw new Error(res.error);
   return next;
@@ -383,6 +411,13 @@ function clearAll() {
   files.clearChunkDir();
   try { wx.removeStorageSync(DOCS_KEY); } catch (e) { /* 忽略 */ }
   try { wx.removeStorageSync(QA_KEY); } catch (e) { /* 忽略 */ }
+  if (docs.length) {
+    const t = readTombstones();
+    t.docs = t.docs || {};
+    const now = Date.now();
+    for (let i = 0; i < docs.length; i++) if (docs[i] && docs[i].id) t.docs[docs[i].id] = now;
+    writeTombstones(t);
+  }
   // 清掉可能残留的无主旧片段 Storage 键
   try {
     const info = wx.getStorageInfoSync ? (wx.getStorageInfoSync() || {}) : {};

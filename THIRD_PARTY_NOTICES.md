@@ -17,6 +17,7 @@ MED小屋 APP（med-cabin-app）在实现中使用了以下第三方组件、开
 | `vite` | 5.2.8 | MIT | 构建工具 |
 | `rollup` | 4.14.3 | MIT | 打包器（vite 依赖） |
 | `@dcloudio/types` | ^3.4.8 | Apache-2.0 | 类型定义（开发期） |
+| `@cloudbase/js-sdk` | ^3.13.0 | Apache-2.0 | CloudBase 账号登录（邮箱验证码）与客户端初始化（H5 / 桌面 / 安卓 WebView 共用，按需加载） |
 | `electron` | ^33.2.0（实际 33.4.11） | MIT | 桌面端（Windows）运行时壳，`desktop/`；打包后内嵌 Chromium（BSD-3-Clause 等）与 Node.js（MIT），其许可全文随包附带于 `LICENSE`、`LICENSES.chromium.html` |
 
 完整依赖树以其各自 `node_modules/*/package.json` 与 LICENSE 文件为准。
@@ -32,7 +33,7 @@ MED小屋 APP（med-cabin-app）在实现中使用了以下第三方组件、开
 
 | 服务 | 用途 | 说明 |
 | --- | --- | --- |
-| 腾讯云开发 CloudBase（`med-cabin-d4ge2uvfy41e2e806`） | 云端教材检索、页图、预生成题库、期刊指标代理、OA 查询 | 通过云函数 `medImport`（及可选 `medAi`）HTTP 网关访问 |
+| 腾讯云开发 CloudBase（`med-cabin-d4ge2uvfy41e2e806`） | 云端教材检索、页图、预生成题库、期刊指标代理、OA 查询、账号登录（邮箱验证码）与个人同步数据（PG `user_sync`） | 通过云函数 `medImport`（及可选 `medAi`）HTTP 网关、CloudBase Auth 与 PG REST 访问 |
 | NCBI PubMed E-utilities（`eutils.ncbi.nlm.nih.gov`） | 文献检索（标题 / 作者 / 期刊 / 摘要 / DOI / PMID） | 遵循 NCBI 使用条款，限速访问 |
 | EasyScholar（`www.easyscholar.cc`） | 期刊中科院分区、影响因子查询 | 用户自配 SecretKey，或经云函数使用云端已配置密钥 |
 | 火山方舟 / 智谱 / DeepSeek 等大模型 API | 知识库问答、标题翻译、AI 出题兜底 | 用户自行配置 API Key，调用受各服务商条款约束 |

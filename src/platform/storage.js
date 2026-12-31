@@ -4,6 +4,17 @@
 const PREFIX = 'medwx:';
 const memory = new Map();
 let lsOk = null;
+let changeHook = null;
+
+// 账号云同步服务注册的本地写入回调：同步范围内的键变化后触发自动上传（写入合并结果时会临时抑制）
+export function setStorageChangeHook(fn) {
+  changeHook = typeof fn === 'function' ? fn : null;
+}
+
+function fireChange(key) {
+  if (!changeHook) return;
+  try { changeHook(key); } catch (e) { /* ignore */ }
+}
 
 function hasLocalStorage() {
   if (lsOk !== null) return lsOk;
@@ -33,18 +44,20 @@ export function setStorageSync(key, value) {
   const raw = JSON.stringify(value === undefined ? null : value);
   if (hasLocalStorage()) {
     window.localStorage.setItem(k, raw);
-    return;
+  } else {
+    memory.set(k, value);
   }
-  memory.set(k, value);
+  fireChange(key);
 }
 
 export function removeStorageSync(key) {
   const k = PREFIX + key;
   if (hasLocalStorage()) {
     window.localStorage.removeItem(k);
-    return;
+  } else {
+    memory.delete(k);
   }
-  memory.delete(k);
+  fireChange(key);
 }
 
 export function getStorageInfoSync() {

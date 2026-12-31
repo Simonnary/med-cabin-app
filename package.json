@@ -1,6 +1,6 @@
 {
   "name": "med-cabin-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "MED小屋 APP：医学教材知识库问答 / 刷题小游戏 / 文献速递（uni-app Vue3 + Vite）",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "test": "node --experimental-default-type=module tests/run.mjs"
   },
   "dependencies": {
+    "@cloudbase/js-sdk": "^3.13.0",
     "@dcloudio/uni-app": "3.0.0-5030920261208003",
     "@dcloudio/uni-app-plus": "3.0.0-5030920261208003",
     "@dcloudio/uni-components": "3.0.0-5030920261208003",

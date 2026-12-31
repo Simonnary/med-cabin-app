@@ -19,6 +19,8 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
 
+**v0.3.0 更新（账号与同步）**：① **游客模式**：不登录即可使用，数据只保存在本机（首屏不加载 CloudBase Auth SDK）。② **正式账号（邮箱验证码免密码）**：在「我的 → 设置 → 账号与同步」输入邮箱 → 收 6 位验证码 → 登录，首次登录自动注册，网页 / 电脑 / 安卓共用同一 CloudBase UID。③ **三端互通**：登录后同步「我的资料库（元数据 + 文字片段，不含原文件）」、「问答历史」、「错题 / 收藏 / 刷题战绩」、「每日笔记」、「问答反馈」、「非敏感设置」；首次登录会把游客期间的本机数据合并上云；**API Key / 代理口令 / EasyScholar Key 永不上云**；云端同步表 `user_sync` 开启 PG 行级权限（仅本人可读写）。④ 桌面端本地服务改为固定端口段（48921–48928），保证 `http://127.0.0.1:<port>` 来源稳定，登录态 / 资料库 / 设置可跨次启动持久保存。
+
 **v0.2.0 更新**：① **桌面端自动更新**：Windows 桌面端启动 5 秒后自动检查新版本（「我的 → 设置 → 桌面端更新」也可手动检查），弹窗确认后下载 zip、校验 SHA-256、解压到临时目录，点「立即重启」由隐藏 PowerShell 脚本在本进程退出后覆盖程序目录并启动新版本；更新源优先 CloudBase 静态托管 `updates/desktop/latest.json`，未部署时自动回退 GitHub Releases 最新发布 API。② `scripts/port-core.mjs` 保护 APP 定制核心文件（`llm.js` / `qa.js` / `store.js`），重跑同步小程序核心时不再覆盖云端代理口令与反馈纠正记忆（候选写到 `scripts/port-candidates/` 供手动合并）。③ 安卓构建脚本支持正式签名参数（`-Keystore` / `-StorePass` / `-KeyAlias` / `-KeyPass` 或 `MED_ANDROID_*` 环境变量），默认仍为 debug 证书；本 Release 的 APK 已改用正式签名证书签名（证书 SHA-256 指纹 `57:B5:1C:4F:…:B7:96`），此前 debug 签名版需先卸载再安装。④ 同步小程序端文献速递新增的「文章类型 / 期刊名」筛选核心逻辑（`src/core/utils/literature.js`）。
 
 **v0.1.3 更新**：① **问答反馈**：每条回答下方新增「👍 有用 / 👎 没帮助 / ✉️ 反馈给作者」——点「没帮助」可填写纠正说明，保存在本机并在后续相似提问时作为「纠正记忆」提醒 AI；点「反馈给作者」会把问题、回答摘要与说明提交到云端供作者查看（不含 API Key / 代理口令等隐私信息）。② **云端代理（免自备 Key）**：设置页 AI 模型设置新增「云端代理」开关与「代理口令」输入框——关注作者公众号并发送「小程序API」获取口令，即可通过云端 `medAi` 使用问答与标题翻译；口令由云函数校验，错误或未配置时给出明确提示，旧版本无口令的代理设置会自动关闭。③ 文献速递中文关键词自动转英文检索式（PubMed 不收录中文，避免返回与输入无关的文献）。④ 底部导航改为四模块 **知识库 / 实验 / 文献速递 / 我的**，移植小程序的实验功能（日程表、流程卡片、实验知识、实验详情、安排实验日程）并补齐 4 组 tabBar 图标。
@@ -38,8 +40,8 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | 刷题 | `src/pages/quiz/quiz.vue` | 刷题模式（点选项先高亮，点「确认提交」判分）/ 考试模式（点选项立即判分）；6 个题源：云端教材（预生成题库）、医学题库（预生成题库）、内置课本（261 要点）、我的资料库、错题复习、我的收藏；30s 倒计时、🔥 连击、战绩（局数 / 最高连击 / 打卡天数 / 总正确率）；错题本（答对 2 次移出）与收藏 |
 | 实验 | `src/pages/exp/exp.vue` 等 | 底部四模块之一，参考小程序移植：实验日程表与提醒开关、流程卡片（13 张教学流程 + 自建卡片、分类筛选与搜索）、实验知识、实验详情、安排实验日程 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
-| 我的 | `src/pages/me/me.vue` | 数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
-| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 检查更新 / 下载并更新，H5 与安卓不显示） |
+| 我的 | `src/pages/me/me.vue` | 顶部账号卡片（游客模式 / 已登录邮箱 + 三端同步状态，点击进设置）、数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
+| 设置 | `src/pages/settings/settings.vue` | 账号与同步（游客模式说明、邮箱输入 + 发送验证码 + 验证码登录/自动注册；已登录显示邮箱、最近同步时间、立即同步、退出登录）；AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 检查更新 / 下载并更新，H5 与安卓不显示） |
 
 ---
 
@@ -54,8 +56,10 @@ med-cabin-app/
 │  │  └─ data/*.js             # 云端教材目录、预生成题库、内置课本要点
 │  ├─ platform/                # 平台适配层
 │  │  ├─ fs.js                 # 虚拟同步文件系统（内存 + IndexedDB 持久化，readFileSync 等 wx 文件 API 语义）
-│  │  ├─ storage.js            # wx.getStorageSync / setStorageSync（localStorage 前缀 medwx:）
+│  │  ├─ storage.js            # wx.getStorageSync / setStorageSync（localStorage 前缀 medwx:；含同步变更回调钩子）
 │  │  ├─ cloud.js              # CloudBase HTTP API 客户端（网关 + Bearer 密钥）
+│  │  ├─ auth.js               # 账号登录（CloudBase Auth 邮箱验证码：sendEmailCode / verifyEmailCode / getSessionState / signOut）
+│  │  ├─ cloudbase-sdk.js      # @cloudbase/js-sdk 包装（按需动态 import，生成合法异步 chunk 名）
 │  │  ├─ wx-shim.js            # 注入 globalThis.wx（request / cloud.callFunction / cloud.downloadFile / 文件系统 / storage / toast …）
 │  │  ├─ app-env.js            # APP 端环境适配：过滤仅小程序可用的 AI 服务商，启动时迁移旧设置（成长计划 → 火山方舟直连）
 │  │  └─ boot.js               # 启动：先装 shim，再迁移旧设置，再 hydrate 虚拟文件系统
@@ -63,7 +67,9 @@ med-cabin-app/
 │  │  ├─ query.js              # 问答：范围 → 检索 → 组装 prompt → 解析回答 → 引用页图解析
 │  │  ├─ library.js            # 资料导入（选文件、解析、切片、落盘）、删除、用量
 │  │  ├─ literature.js         # 文献检索、期刊指标、翻译、OA 查询、加入知识库
-│  │  └─ feedback.js           # 作者反馈提交（medImport feedback action）
+│  │  ├─ feedback.js           # 作者反馈提交（medImport feedback action）
+│  │  ├─ sync-core.js          # 账号同步纯逻辑：快照整理、合并（资料/片段/问答/错题收藏/战绩/笔记/反馈/设置）、墓碑、片段 gzip、密钥过滤
+│  │  └─ sync.js               # 账号同步运行时：CloudBase 会话、PG REST 拉取/合并/上传、自动防抖上传与状态通知
 │  ├─ core/utils/feedback.js   # 本地问答反馈存储、相似问题匹配与「纠正记忆」生成
 │  └─ pages/                   # 9 个页面（kb / exp / exp-detail / schedule-add / lit / me / chat / quiz / settings）
 ├─ scripts/port-core.mjs       # 从小程序端 miniprogram/utils + data 生成 src/core（CJS → ESM；APP 定制文件受保护不覆盖）
@@ -80,7 +86,8 @@ med-cabin-app/
 │  ├─ tools/make_icon.py       # 用 Pillow 生成启动图标
 │  └─ build.ps1                # 一键构建 + 签名 + 校验 → dist/android/med-cabin-android-v<版本>.apk
 ├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
-├─ tests/run.mjs               # Node 离线回归测试（40 项）
+├─ deploy/user-sync.sql        # 账号云同步 PG 表 user_sync + GRANT + RLS 策略（逐条执行，见「账号与同步」）
+├─ tests/run.mjs               # Node 离线回归测试（54 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
 └─ package.json
@@ -92,6 +99,7 @@ med-cabin-app/
 2. **wx 兼容层**：core 里原有的 `wx.*` 调用保持原样，由 `src/platform/wx-shim.js` 在浏览器 / App 里注入等价实现（虚拟文件系统、storage、`wx.request` → `uni.request`、`wx.cloud.callFunction` → CloudBase HTTP API）。
 3. **平台差异收敛在 `platform/` 与 `services/`**，页面只写 Vue 3 `<script setup>`。
 4. **引用原文 = 原文件对应页的直接截图**：云端教材经 `cloudKb.ensurePage()`（云函数 `renderPage` 按 `packs/<docId>.pack` 渲染并上传页图）→ `pageImages.resolve()`；本地资料用上传原图或原文片段。
+5. **账号与同步（v0.3.0）**：游客模式本地优先；正式账号用 CloudBase Auth 邮箱验证码登录拿到 `access_token`，通过 CloudBase PG REST（`/v1/rdb/rest/user_sync`，RLS 仅本人可读写）按模块拉取/合并/上传，客户端逻辑在 `src/services/sync-core.js`（纯函数）与 `sync.js`（运行时）；本地写操作经 `platform/storage.js` 的变更钩子 2.5 秒防抖自动上传，启动时自动拉取合并。
 
 ---
 
@@ -114,7 +122,7 @@ npx --yes --package @cloudbase/cli@3.10.1 tcb hosting deploy ./dist/build/h5 -e 
 # 构建 App 资源（产物 dist/build/app，由 HBuilderX / uni-app 原生打包）
 npm run build:app
 
-# 运行 Node 离线回归测试（46 项）
+# 运行 Node 离线回归测试（54 项）
 npm test
 ```
 
@@ -129,7 +137,7 @@ npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.
 npm start                       # 可选：不打包，直接起 Electron 看效果
 ```
 
-- 桌面端**不是**用 `file://` 打开网页（CloudBase 网关会拒 `Origin: null`），而是 `main.js` 在 `127.0.0.1` 随机端口起一个本地 HTTP 服务托管 `web/`，再用 `BrowserWindow` 加载 `http://127.0.0.1:<port>/index.html` —— 所以网关的 CORS 预检能通过。
+- 桌面端**不是**用 `file://` 打开网页（CloudBase 网关会拒 `Origin: null`），而是 `main.js` 在 `127.0.0.1` 固定端口段（48921–48928，被占用才顺延 / 回退随机端口）起一个本地 HTTP 服务托管 `web/`，再用 `BrowserWindow` 加载 `http://127.0.0.1:<port>/index.html` —— 所以网关的 CORS 预检能通过，且固定来源能让 localStorage / IndexedDB（登录态、资料库、设置）跨次启动持久化。
 - 目前只提供 Windows x64 打包脚本（`pack.mjs` 用 PowerShell 的 `Compress-Archive` 打 zip）；macOS / Linux 未打包，理论上把 `web/` 交给 `electron-builder` 即可。
 
 ### 桌面端自动更新（Windows，v0.2.0 新增）
@@ -190,12 +198,56 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 
 ---
 
+## 账号与同步（v0.3.0 新增：游客模式 + 邮箱验证码正式账号）
+
+### 两种模式
+
+- **游客模式（默认）**：不登录直接使用，资料库、问答历史、刷题战绩/错题/收藏、每日笔记、设置等只保存在本机；首屏不加载 CloudBase Auth SDK。游客数据不会上传云端。
+- **正式账号（邮箱验证码免密码）**：`我的 → 设置 → 账号与同步` 输入邮箱 → 点「发送验证码」→ 填入邮箱收到的验证码 → 点「登录 / 注册」。首次登录的邮箱会自动创建账号，不需要设置密码；网页 / 电脑 / 安卓登录同一邮箱即共用同一 CloudBase UID。登录成功会自动把本机游客数据合并上云并拉取该账号在其它端的记录；之后本地数据变化 2.5 秒防抖自动上传、启动时自动拉取合并，也可点「立即同步」；「退出登录」回到游客模式，本机数据保留。
+
+### 同步范围与合并规则
+
+| 模块 | 内容 | 合并规则 |
+|---|---|---|
+| `docs` + `doc:<id>` | 资料元数据 + 解析出的文字片段（片段用 fflate gzip + base64 存压缩块） | 资料按 id 并集（同 id 本地优先）；删除资料记墓碑（`med_sync_tombstones_v1`），墓碑时间 ≥ 资料创建时间则删除并移除云端 `doc:<id>` 行 |
+| `qa` | 问答历史（最多 60 条） | 按 id 并集保留较新、按创建时间升序；「清空问答记录」写 `qaClearedAt` 墓碑过滤旧记录 |
+| `quiz_wrong` / `quiz_fav` | 错题本（≤200）/ 收藏题（≤300） | 按题干 question 并集保留 createdAt 较新；本地删除经上次同步快照对比写入墓碑 |
+| `quiz_stats` | 刷题战绩 | 各计数取最大值、打卡日期并集（最多 365 天） |
+| `journal` | 每日笔记 | 按日期并集，同一天保留更长文本 |
+| `feedback` | 本地问答反馈 / 纠正记忆 | 按 id 并集取 `updatedAt` 较新 |
+| `settings` | **仅非敏感设置**：provider / model / homeModules / moduleOrder / updatedAt | 取 updatedAt 较新一侧；写入本机时保留本机 apiKey / keys / proxyToken / cloudProxy / baseUrl |
+
+**绝不同步**：API Key、密钥表 `keys`、云端代理口令 `proxyToken`、EasyScholar SecretKey、云端接入密钥、资料原文件（PDF/图片）、页图/预生成题库等缓存、实验日程与计时状态。同步快照与云端记录里都不会出现这些字段（有单测断言）。
+
+### 云端配置（重建环境时执行）
+
+1. 开启邮箱登录并启用 email provider（本环境已完成）：
+
+   ```bash
+   npx --yes --package @cloudbase/cli@3.10.1 tcb env login set -e med-cabin-d4ge2uvfy41e2e806 --email-login true
+   npx --yes --package @cloudbase/cli@3.10.1 tcb api tcb ModifyProvider --body '{"EnvId":"med-cabin-d4ge2uvfy41e2e806","Id":"email","On":"TRUE","EmailConfig":{"On":"TRUE","SmtpConfig":{}}}'
+   ```
+
+   `EmailConfig.On: TRUE` 走腾讯云内置邮件通道；如内置通道不可用，可改为自定义 SMTP（`EmailConfig.On: FALSE` + `SmtpConfig` 账号/授权码/服务器）。
+
+2. 创建同步表与 RLS（`deploy/user-sync.sql`，`tcb db execute` 一次只能执行一条语句，需逐条执行；表结构 `(user_id, module, data jsonb, updated_at)`，主键 `(user_id, module)`；`authenticated` 角色按 `user_id = auth.uid()` 只能读写自己的行，`anon` 无权限）。当前环境已建好并验证：匿名 GET 返回 401，伪造 `user_id` 写入被 RLS 403 拒绝。
+3. 客户端无需新增云函数或网关策略：登录后的 `access_token` 直接访问 `/v1/rdb/rest/user_sync`（PostgREST 风格，`Authorization: Bearer <access_token>`）；未登录 / 游客仍只走原来的匿名放通接口。
+
+### 安全与边界
+
+- 账号密码/验证码由 CloudBase Auth 管理，客户端不保存密码；会话由 `@cloudbase/js-sdk` 保存在本机（`credentials_<envId>` 等键），退出登录即 `signOut` 并清除同步状态。
+- 同步是「拉取 → 合并 → 写回本地 → 上传差异」，不是实时逐条同步；同一账号多端同时离线编辑同一条目可能后写入者覆盖部分内容（并集类数据不受影响）。
+- 首次登录会把**本机游客数据**合并到该账号；如果在公共设备登录过，退出登录不会清空本机数据（保留为游客数据），请注意。
+- 邮箱验证码依赖云端邮件通道送达率；收不到时先查垃圾箱，必要时更换发信通道/自定义 SMTP。
+
+---
+
 ## 与云端 / 小程序端的关系
 
 - 云函数 `medImport` 支持的 action：`kbSearch`、`renderPage`、`bankSample`、`quizFetch`、`journalRank`、`oaSearch`、`oaFetchPdf`、`oaFullText`、`oaCleanup`、`parse`、`render`、`merge`、`cleanup`、`feedback`、`ping`。
 - 云函数 `medAi` 支持的 action：`ping`、`chat`；`chat` 必须携带正确的 `proxyToken`（代理口令），服务端根据配置转发到火山方舟 / 智谱 / DeepSeek / 自定义接口，API Key 保存在云函数环境变量中，不进入客户端代码。
 - 云端存储桶 `default`：`pages/<pageSet>/p<N>.jpg`（教材页图）、`packs/<docId>.pack`（教材压缩包）、`kb/`（知识库索引）、`feedback/<YYYYMMDD>/<时间戳>-<id>.json`（用户「反馈给作者」的记录，仅服务端可写，匿名读被 RLS 拦截）等。
-- 「我的资料库」存在本机（H5 为内存 + IndexedDB，前缀 `medwx:` 的 localStorage 存元数据），不上传云端，与小程序端数据不互通；云端教材、预生成题库、期刊指标两边共享。
+- 「我的资料库」原文件存在本机（H5 为内存 + IndexedDB，前缀 `medwx:` 的 localStorage 存元数据），不上传云端，与小程序端数据不互通；登录账号后会把资料元数据与解析出的文字片段同步到自己的云端同步空间（网页/电脑/安卓三端互通，不含原文件）。云端教材、预生成题库、期刊指标两边共享。
 
 ---
 
@@ -204,7 +256,7 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 - **资料文件选择**：`services/library.js` 的 `pickFile()` 走 H5 的 `uni.chooseFile`；安卓 WebView 壳的 `MainActivity` 已实现 `onShowFileChooser` / `onActivityResult` 文件选择回调（待真机验证）；若自行用 HBuilderX 原生打包（`npm run build:app`），需接入 `plus.io` 原生文件选择器。
 - **AI 问答有两种方式**：① 填自己的模型 API Key（直连火山方舟 / 智谱 / DeepSeek / 自定义接口）；② 打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取），免自备 Key。未配置时会在问答页、文献页顶部提示并给出「去设置」入口。代理口令是校验凭证而不是 API Key，云端真正的模型 Key 只保存在云函数环境变量里；口令可更换，泄露后可重新生成并通知用户。
 - **`wx.cloud.extend.AI` 免 Key 通道（成长计划）仅微信小程序可用**：APP 端设置页不列出该服务商，而是提供功能等价的「云端代理 + 代理口令」；旧版本存下的成长计划设置会在启动时自动迁移为「火山方舟（豆包）+ `doubao-seed-evolving`」，旧版本存下的无口令代理设置会自动关闭并提示填写口令。
-- **历史记录 / 资料库仅本机**：未做跨设备同步。
+- **游客数据仅本机 / 账号同步边界**：游客模式数据只存本机；登录邮箱账号后仅同步「资料库元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置」，不含资料原文件与任何密钥；同步为启动/手动/写入后 2.5 秒防抖触发的批量合并，不是实时逐条同步；多端同时离线修改同一设置项或同一天笔记时以后合并/较长文本为准；暂无账号注销/换绑邮箱界面（需在 CloudBase 控制台处理）。
 - **网页版匿名调用云函数**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读接口 + 反馈写入）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；`medAi` 虽放通网关匿名访问，但函数内强制校验代理口令并限流，没有口令无法消耗模型额度。如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
 - **问答反馈的边界**：AI 反馈（👍/👎 + 纠正说明）保存在本机 `med_feedback_v1`，只对词元匹配的相似问题生效，作为 prompt 里的「纠正记忆」提醒模型；它不能替代检索到的原文依据（资料片段不足时模型仍不会编造）。作者反馈写入云端 `feedback/<日期>/`，目前需在 CloudBase 控制台 / CLI 查看，APP 内未做作者后台。
 - **桌面端 / 安卓端都是「壳 + 同一套 H5」**：界面与能力与网页版完全一致；桌面端只打包了 Windows x64 便携版（无安装器、未做代码签名，SmartScreen 会提示；v0.2.0 起支持应用内自动更新，见上文）；安卓端构建脚本默认用 debug 证书签名（可安装，但不适合直接上架应用商店），v0.2.0 起可用 `-Keystore` 传入正式证书；**v0.2.0 Release 的 APK 已用正式签名证书签名**（证书 SHA-256 指纹 `57:B5:1C:4F:…:B7:96`，证书与密码只保存在本机不入库），此前 debug 签名版需卸载后重装；**尚未在真机 / 模拟器上实测**（构建环境无 Android 设备，仅验证了 APK 结构、签名、资源与静态资源条目）。

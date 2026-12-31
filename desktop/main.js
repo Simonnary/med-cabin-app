@@ -29,6 +29,10 @@ const MIME = {
   '.map': 'application/json',
 };
 
+// 固定端口段：让页面来源 http://127.0.0.1:<port> 跨次启动保持一致，
+// localStorage / IndexedDB（登录态、资料库、设置、刷题记录等）才能持久保存；只有端口被占用时才顺延/回退随机端口。
+const PREFERRED_PORTS = [48921, 48922, 48923, 48924, 48925, 48926, 48927, 48928];
+
 function createLocalServer() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
@@ -54,8 +58,24 @@ function createLocalServer() {
         res.end('server error');
       }
     });
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve(server));
+    let idx = 0;
+    function tryListen() {
+      const port = idx < PREFERRED_PORTS.length ? PREFERRED_PORTS[idx] : 0;
+      const onError = (err) => {
+        if (idx < PREFERRED_PORTS.length && err && err.code === 'EADDRINUSE') {
+          idx++;
+          tryListen();
+          return;
+        }
+        reject(err);
+      };
+      server.once('error', onError);
+      server.listen(port, '127.0.0.1', () => {
+        server.removeListener('error', onError);
+        resolve(server);
+      });
+    }
+    tryListen();
   });
 }
 
