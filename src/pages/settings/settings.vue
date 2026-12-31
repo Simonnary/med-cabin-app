@@ -1,0 +1,282 @@
+<template>
+  <view class="page settings-page">
+    <!-- ============ AI 模型设置 ============ -->
+    <view class="card">
+      <view class="title">AI 模型设置</view>
+      <view class="sub">知识库问答、AI 标题翻译、AI 出题都使用这里配置的大模型</view>
+
+      <view class="field-label">服务商</view>
+      <picker :range="providerNames" :value="providerIndex" @change="onProviderChange">
+        <view class="select-row">
+          <text class="grow">{{ curProvider.name }}</text>
+          <text class="muted">{{ curProvider.badge || '' }} ▾</text>
+        </view>
+      </picker>
+
+      <view class="field-label">模型</view>
+      <view class="chips" v-if="curProvider.models && curProvider.models.length">
+        <view v-for="m in curProvider.models" :key="m.id" class="chip" :class="{ 'chip-on': model === m.id }" @click="model = m.id">{{ m.name }}</view>
+      </view>
+      <input class="input model-input" v-model="model" placeholder="模型 ID（可手动填写）" />
+
+      <template v-if="curProvider.custom">
+        <view class="field-label">Base URL</view>
+        <input class="input" v-model="baseUrl" placeholder="https://api.siliconflow.cn/v1" />
+      </template>
+
+      <template v-if="!curProvider.noKey || cloudProxy">
+        <view class="field-label">API Key</view>
+        <input class="input" v-model="apiKey" password placeholder="粘贴服务商的 API Key" />
+      </template>
+
+      <view class="row between switch-row" v-if="curProvider.id === 'ark'">
+        <view class="grow">
+          <view class="switch-title">云端代理（medAi 云函数）</view>
+          <view class="muted">开启后手机端不直接使用 API Key；需云环境允许调用 medAi</view>
+        </view>
+        <switch :checked="cloudProxy" @change="onCloudProxyChange" />
+      </view>
+
+      <view v-if="curProvider.id === 'cloudbase'" class="warn-tip">APP 端暂不支持「成长计划免 Key」通道（依赖微信基础库 wx.cloud.extend.AI），请选择火山方舟 / 智谱 / DeepSeek 等其他服务商。</view>
+
+      <view class="row btn-row">
+        <view class="btn btn-primary" @click="saveModel">保存</view>
+        <view class="btn" @click="testModel">{{ testing ? '测试中…' : '测试连接' }}</view>
+      </view>
+    </view>
+
+    <!-- ============ 云端接入 ============ -->
+    <view class="card">
+      <view class="title">云端接入（CloudBase）</view>
+      <view class="sub">云端教材检索、预生成题库、期刊指标与 OA 查询都通过云函数 medImport 完成</view>
+
+      <view class="field-label">环境 ID</view>
+      <view class="code-line">{{ cloudCfg.envId }}</view>
+      <view class="field-label">HTTP 网关</view>
+      <view class="code-line">{{ cloudCfg.gateway }}</view>
+
+      <view class="field-label">访问密钥（Publishable Key / AccessToken）</view>
+      <textarea class="input key-area" v-model="cloudKey" placeholder="粘贴 CloudBase Publishable Key 或 AccessToken" auto-height :maxlength="3000" />
+      <view class="row btn-row">
+        <view class="btn btn-primary" @click="saveCloud">保存密钥</view>
+        <view class="btn" @click="testCloud">{{ cloudTesting ? '测试中…' : '测试云端连接' }}</view>
+      </view>
+      <view class="muted tip">获取位置：CloudBase 控制台 → 身份认证 → API Key 管理 → 创建 Publishable Key（匿名、可在客户端使用）。若测试返回 ACCESS_DENIED，说明该环境尚未允许匿名调用云函数，需要在控制台配置访问策略。</view>
+    </view>
+
+    <!-- ============ 期刊指标 ============ -->
+    <view class="card">
+      <view class="title">期刊指标（EasyScholar）</view>
+      <view class="sub">文献速递用于查询中科院分区与影响因子。未填写时使用云端已配置的共享密钥</view>
+      <view class="muted tip">当前：{{ esState.hasCustom ? ('已配置自定义 Key ' + esState.masked) : '使用云端共享密钥' }}</view>
+      <view class="field-label">你的 SecretKey（可选）</view>
+      <input class="input" v-model="esKey" password placeholder="填写自己的 EasyScholar SecretKey" />
+      <view class="row btn-row">
+        <view class="btn btn-primary" @click="saveEs">保存</view>
+        <view class="btn" @click="testEs">{{ esTesting ? '测试中…' : '测试' }}</view>
+        <view class="btn btn-ghost" v-if="esState.hasCustom" @click="clearEs">清除</view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import store from '../../core/utils/store.js';
+import llm from '../../core/utils/llm.js';
+import journalRank from '../../core/utils/journal-rank.js';
+import { getCloudConfig, setCloudConfig, callFunction } from '../../platform/cloud.js';
+
+const PROVIDERS = llm.PROVIDERS;
+const providerId = ref('ark');
+const model = ref('');
+const baseUrl = ref('');
+const apiKey = ref('');
+const cloudProxy = ref(false);
+const testing = ref(false);
+
+const cloudCfg = ref({ envId: '', gateway: '', apiKey: '' });
+const cloudKey = ref('');
+const cloudTesting = ref(false);
+
+const esState = ref({ hasCustom: false, masked: '' });
+const esKey = ref('');
+const esTesting = ref(false);
+
+const providerNames = computed(() => PROVIDERS.map((p) => p.name + (p.badge ? ' · ' + p.badge : '')));
+const providerIndex = computed(() => {
+  const i = PROVIDERS.findIndex((p) => p.id === providerId.value);
+  return i < 0 ? 0 : i;
+});
+const curProvider = computed(() => PROVIDERS.find((p) => p.id === providerId.value) || PROVIDERS[0]);
+
+function loadFromSettings() {
+  const s = store.getSettings();
+  providerId.value = s.provider || 'ark';
+  model.value = llm.resolveModel(s) || '';
+  baseUrl.value = s.baseUrl || '';
+  apiKey.value = (s.keys && s.keys[providerId.value]) || s.apiKey || '';
+  cloudProxy.value = !!s.cloudProxy;
+}
+
+function onProviderChange(e) {
+  const idx = parseInt(e.detail.value, 10) || 0;
+  const p = PROVIDERS[idx] || PROVIDERS[0];
+  providerId.value = p.id;
+  const s = store.getSettings();
+  const savedModel = s.models && s.models[p.id];
+  apiKey.value = (s.keys && s.keys[p.id]) || '';
+  if (p.models && p.models.length) model.value = savedModel || p.models[0].id;
+  else model.value = savedModel || '';
+  if (p.custom) baseUrl.value = s.baseUrl || '';
+}
+
+function onCloudProxyChange(e) {
+  cloudProxy.value = !!e.detail.value;
+}
+
+function saveModel() {
+  const p = curProvider.value;
+  const payload = {
+    provider: p.id,
+    model: String(model.value || '').trim(),
+    apiKey: apiKey.value,
+    cloudProxy: cloudProxy.value,
+  };
+  if (p.custom) payload.baseUrl = String(baseUrl.value || '').trim();
+  if (!payload.model) { uni.showToast({ title: '请填写模型 ID', icon: 'none' }); return; }
+  if (!p.noKey && !payload.cloudProxy && !String(payload.apiKey || '').trim()) {
+    uni.showToast({ title: '请填写 API Key', icon: 'none' });
+    return;
+  }
+  try {
+    store.saveSettings(payload);
+    uni.showToast({ title: '已保存', icon: 'success' });
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' });
+  }
+}
+
+async function testModel() {
+  if (testing.value) return;
+  testing.value = true;
+  try {
+    const s = store.getSettings();
+    const res = await llm.testKey(Object.assign({}, s, {
+      provider: providerId.value,
+      model: model.value,
+      apiKey: apiKey.value,
+      cloudProxy: cloudProxy.value,
+      baseUrl: baseUrl.value,
+    }));
+    uni.showToast({ title: '连接成功：' + ((res && res.content) || 'OK'), icon: 'none' });
+  } catch (e) {
+    uni.showModal({ title: '连接失败', content: (e && e.message) || '请检查 API Key / 网络', showCancel: false });
+  } finally {
+    testing.value = false;
+  }
+}
+
+function loadCloud() {
+  const c = getCloudConfig();
+  cloudCfg.value = c;
+  cloudKey.value = c.apiKey || '';
+}
+
+function saveCloud() {
+  const key = String(cloudKey.value || '').trim();
+  if (!key) { uni.showToast({ title: '请填写访问密钥', icon: 'none' }); return; }
+  setCloudConfig({ apiKey: key });
+  loadCloud();
+  uni.showToast({ title: '已保存', icon: 'success' });
+}
+
+async function testCloud() {
+  if (cloudTesting.value) return;
+  const key = String(cloudKey.value || '').trim();
+  if (!key) { uni.showToast({ title: '请先填写访问密钥', icon: 'none' }); return; }
+  setCloudConfig({ apiKey: key });
+  cloudTesting.value = true;
+  try {
+    const r = await callFunction('medImport', { action: 'ping' });
+    uni.showModal({ title: '云端连接成功', content: JSON.stringify(r).slice(0, 200), showCancel: false });
+  } catch (e) {
+    uni.showModal({ title: '云端连接失败', content: (e && e.message) || '请检查密钥', showCancel: false });
+  } finally {
+    cloudTesting.value = false;
+  }
+}
+
+function loadEs() {
+  esState.value = journalRank.getCustomKeyState();
+}
+
+function saveEs() {
+  const key = String(esKey.value || '').trim();
+  if (!key) { uni.showToast({ title: '请填写 SecretKey', icon: 'none' }); return; }
+  try {
+    journalRank.saveCustomKey(key);
+    esKey.value = '';
+    loadEs();
+    uni.showToast({ title: '已保存', icon: 'success' });
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' });
+  }
+}
+
+async function testEs() {
+  if (esTesting.value) return;
+  const key = String(esKey.value || '').trim();
+  if (key) {
+    try { journalRank.saveCustomKey(key); esKey.value = ''; loadEs(); } catch (e) {
+      uni.showToast({ title: (e && e.message) || 'SecretKey 格式不正确', icon: 'none' });
+      return;
+    }
+  }
+  esTesting.value = true;
+  try {
+    const res = await journalRank.lookupRanks(['Nature'], { test: true });
+    uni.showToast({ title: '指标查询成功（' + (res.keySource === 'user' ? '我的 Key' : '共享 Key') + '）', icon: 'none' });
+  } catch (e) {
+    uni.showModal({ title: '指标查询失败', content: (e && e.message) || '请检查 SecretKey 或云端连接', showCancel: false });
+  } finally {
+    esTesting.value = false;
+  }
+}
+
+function clearEs() {
+  uni.showModal({
+    title: '清除自定义 SecretKey',
+    content: '清除后改为使用云端共享密钥',
+    success: (res) => {
+      if (!res.confirm) return;
+      journalRank.clearCustomKey();
+      loadEs();
+      uni.showToast({ title: '已清除', icon: 'none' });
+    },
+  });
+}
+
+onShow(async () => {
+  if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
+  loadFromSettings();
+  loadCloud();
+  loadEs();
+});
+</script>
+
+<style scoped>
+.select-row { display: flex; align-items: center; background: #f5f6fa; border-radius: 16rpx; padding: 20rpx 22rpx; }
+.chips { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 14rpx; }
+.chip { padding: 8rpx 22rpx; border-radius: 999rpx; background: #f3f4f6; color: #4b5563; font-size: 24rpx; }
+.chip-on { background: #5b5bd6; color: #ffffff; font-weight: 600; }
+.model-input { margin-top: 4rpx; }
+.switch-row { margin-top: 20rpx; gap: 16rpx; }
+.switch-title { font-size: 28rpx; font-weight: 600; }
+.btn-row { margin-top: 22rpx; gap: 16rpx; }
+.code-line { background: #f5f6fa; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; color: #4b5563; word-break: break-all; }
+.key-area { min-height: 120rpx; font-size: 24rpx; }
+.tip { margin-top: 14rpx; line-height: 1.6; }
+.warn-tip { margin-top: 16rpx; background: #fff7e8; color: #b26a00; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; }
+</style>

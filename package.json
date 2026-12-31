@@ -1,0 +1,32 @@
+{
+  "name": "med-cabin-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MED小屋 APP：医学教材知识库问答 / 刷题小游戏 / 文献速递（uni-app Vue3 + Vite）",
+  "license": "MIT",
+  "scripts": {
+    "dev:h5": "uni",
+    "dev:app": "uni -p app",
+    "build:h5": "uni build",
+    "build:app": "uni build -p app",
+    "test": "node --experimental-default-type=module tests/run.mjs"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-5030920261208003",
+    "@dcloudio/uni-app-plus": "3.0.0-5030920261208003",
+    "@dcloudio/uni-components": "3.0.0-5030920261208003",
+    "@dcloudio/uni-h5": "3.0.0-5030920261208003",
+    "vue": "^3.4.21"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-cli-shared": "3.0.0-5030920261208003",
+    "@dcloudio/uni-stacktracey": "3.0.0-5030920261208003",
+    "@dcloudio/vite-plugin-uni": "3.0.0-5030920261208003",
+    "@vue/runtime-core": "^3.4.21",
+    "rollup": "4.14.3",
+    "vite": "5.2.8"
+  }
+}
+
+

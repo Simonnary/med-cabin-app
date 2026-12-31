@@ -1,0 +1,318 @@
+// MED小屋 APP 核心逻辑回归测试（Node 离线运行，不访问网络）
+// 运行：npm test（node --experimental-default-type=module tests/run.mjs）
+import assert from 'node:assert/strict';
+
+// ---------- 1. 浏览器环境垫片（window / localStorage / uni）----------
+const kv = new Map();
+const localStorage = {
+  getItem: (k) => (kv.has(k) ? kv.get(k) : null),
+  setItem: (k, v) => { kv.set(k, String(v)); },
+  removeItem: (k) => { kv.delete(k); },
+  key: (i) => Array.from(kv.keys())[i] ?? null,
+  get length() { return kv.size; },
+};
+globalThis.window = { localStorage: localStorage, location: { hostname: 'localhost', protocol: 'http:' } };
+globalThis.localStorage = localStorage;
+globalThis.uni = {
+  request() {},
+  showToast() {},
+  showModal() {},
+  showLoading() {},
+  hideLoading() {},
+  previewImage() {},
+  setClipboardData() {},
+  pageScrollTo() {},
+  switchTab() {},
+  navigateTo() {},
+  showLoading() {},
+  hideLoading() {},
+};
+
+const { installWxShim } = await import('../src/platform/wx-shim.js');
+installWxShim();
+const { hydrate, urlOf, exists, readFileSync, writeBytes } = await import('../src/platform/fs.js');
+await hydrate();
+
+const format = (await import('../src/core/utils/format.js')).default;
+const docView = (await import('../src/core/utils/doc-view.js')).default;
+const parser = (await import('../src/core/utils/parser.js')).default;
+const retriever = (await import('../src/core/utils/retriever.js')).default;
+const qa = (await import('../src/core/utils/qa.js')).default;
+const store = (await import('../src/core/utils/store.js')).default;
+const quiz = (await import('../src/core/utils/quiz.js')).default;
+const cloudKb = (await import('../src/core/utils/cloud-kb.js')).default;
+const pageImages = (await import('../src/core/utils/page-images.js')).default;
+const features = (await import('../src/core/utils/features.js')).default;
+const literature = (await import('../src/core/utils/literature.js')).default;
+const mindmap = (await import('../src/core/utils/mindmap.js')).default;
+const query = await import('../src/services/query.js');
+const cloud = await import('../src/platform/cloud.js');
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+function group(name) { console.log('\n■ ' + name); }
+function check(name, fn) {
+  try {
+    fn();
+    pass++;
+    console.log('  ✓ ' + name);
+  } catch (e) {
+    fail++;
+    failures.push(name + ': ' + (e && e.message));
+    console.log('  ✗ ' + name + ' —— ' + ((e && e.message) || e));
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    pass++;
+    console.log('  ✓ ' + name);
+  } catch (e) {
+    fail++;
+    failures.push(name + ': ' + (e && e.message));
+    console.log('  ✗ ' + name + ' —— ' + ((e && e.message) || e));
+  }
+}
+
+// ---------- 2. 基础工具 ----------
+group('format / doc-view');
+check('extOf / kindOf / kindLabel', () => {
+  assert.equal(format.extOf('A.PDF'), 'pdf');
+  assert.equal(format.kindOf('pdf'), 'pdf');
+  assert.equal(format.kindOf('docx'), 'docx');
+  assert.equal(format.kindLabel('pdf'), 'PDF');
+  assert.equal(format.formatSize(2048), '2.0 KB');
+  assert.ok(format.uid('doc').startsWith('doc_'));
+});
+check('decorateDoc 生成徽标与状态', () => {
+  const d = docView.decorateDoc({ id: 'd1', name: 'x.pdf', kind: 'pdf', size: 1024, createdAt: Date.now(), status: 'ready', chunkCount: 3 });
+  assert.equal(d.badge, 'PDF');
+  assert.equal(d.statusText, '已解析');
+  assert.ok(d.meta.includes('3 个片段'));
+});
+
+// ---------- 3. 解析与检索 ----------
+group('parser / retriever / qa');
+const sampleTxt =
+  '高血压的分级标准\n\n根据诊室血压水平，高血压分为 1 级、2 级和 3 级：1 级收缩压 140-159 mmHg；2 级 160-179 mmHg；3 级 ≥180 mmHg。\n\n' +
+  '急性阑尾炎\n\n典型表现为转移性右下腹痛，可伴发热、恶心呕吐，麦氏点压痛是常见体征。\n\n' +
+  '糖尿病酮症酸中毒\n\n处理原则包括补液、小剂量胰岛素静脉滴注、纠正电解质紊乱与酸碱失衡、去除诱因。';
+const sampleBytes = new TextEncoder().encode(sampleTxt);
+const parsedDoc = parser.parseBytes('txt', sampleBytes);
+const parsedChunks = parser.chunkPages(parsedDoc.pages || []);
+
+check('parseBytes(txt) 提取字符数与页数', () => {
+  assert.ok(parsedDoc.charCount > 50, 'charCount=' + parsedDoc.charCount);
+  assert.ok((parsedDoc.pages || []).length >= 1);
+});
+check('chunkPages 生成原文片段', () => {
+  assert.ok(parsedChunks.length >= 1, 'chunks=' + parsedChunks.length);
+  assert.ok(parsedChunks[0].text.length > 10);
+});
+check('retriever.rank 命中「高血压分级」', () => {
+  const chunks = parsedChunks.map((c, i) => ({ docId: 'doc_test', docName: '测试资料', index: i, text: c.text, page: c.page || null }));
+  const ranked = retriever.rank('高血压的分级标准是什么', chunks, { topK: 3 });
+  assert.ok(ranked.length >= 1);
+  assert.ok(ranked[0].chunk.text.includes('高血压'));
+});
+check('qa.parseAnswer 解析 JSON 回答与引用核对', () => {
+  const ranked = [{ chunk: { docId: 'doc_test', docName: '测试资料', index: 0, text: '高血压分为 1 级、2 级和 3 级：1 级收缩压 140-159 mmHg', page: 1 }, score: 1 }];
+  const content = JSON.stringify({ answer: '高血压分为 1-3 级。', citations: [{ index: 1, quote: '1 级收缩压 140-159 mmHg' }] });
+  const res = qa.parseAnswer(content, ranked, {});
+  assert.equal(res.parsed, true);
+  assert.equal(res.answer, '高血压分为 1-3 级。');
+  assert.equal(res.citations.length, 1);
+  assert.equal(res.citations[0].verified, true);
+});
+check('qa.decideMode 可判定问答模式', () => {
+  const ranked = [{ chunk: { docId: 'doc_test', docName: '测试资料', index: 0, text: '高血压分为 1 级、2 级和 3 级' }, score: 1 }];
+  const mode = qa.decideMode('高血压的分级标准是什么', ranked);
+  assert.ok(['brief', 'outline'].includes(mode), 'mode=' + mode);
+  assert.equal(mode, 'brief');
+  assert.equal(qa.decideMode('帮我画一份高血压的思维导图', ranked), 'outline');
+  const msgs = qa.buildMessages('高血压分级', ranked, { mode: 'brief' });
+  assert.ok(Array.isArray(msgs) && msgs.length >= 2);
+  assert.ok(msgs[msgs.length - 1].content.includes('高血压'));
+});
+check('mindmap.flatten 展平大纲', () => {
+  const rows = mindmap.flatten([{ title: '内科', children: [{ title: '高血压' }] }]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].depth, 1);
+});
+
+// ---------- 4. 存储层（wx shim + 虚拟文件系统）----------
+group('store / 虚拟文件系统（APP 平台层）');
+const docId = 'doc_regress_1';
+check('虚拟文件系统读写与 Blob URL', () => {
+  writeBytes('/med/tmp/regress.txt', new TextEncoder().encode('hello'));
+  assert.equal(exists('/med/tmp/regress.txt'), true);
+  assert.equal(readFileSync('/med/tmp/regress.txt', 'utf8'), 'hello');
+  assert.ok(String(urlOf('/med/tmp/regress.txt')).length > 0);
+});
+check('store 增删资料与片段文件', () => {
+  store.addDoc({ id: docId, name: '测试.txt', kind: 'txt', ext: 'txt', size: 100, path: '/med/med_library/' + docId + '.txt', createdAt: Date.now(), status: 'ready', charCount: 50, chunkCount: 2 });
+  store.saveChunks(docId, [{ index: 0, text: '高血压' }, { index: 1, text: '阑尾炎' }]);
+  assert.equal(store.getChunks(docId).length, 2);
+  assert.equal(store.getChunksForDocs([docId]).length, 2);
+  assert.ok(store.getStats().chunks >= 2);
+  store.removeDoc(docId);
+  assert.equal(store.getDoc(docId), null);
+  assert.equal(store.getChunks(docId).length, 0);
+});
+check('settings 读写（wx storage shim）', () => {
+  const before = store.getSettings();
+  store.saveSettings({ provider: 'ark', model: 'doubao-seed-evolving', apiKey: 'sk-test-123' });
+  const after = store.getSettings();
+  assert.equal(after.provider, 'ark');
+  assert.equal(after.keys.ark, 'sk-test-123');
+  store.saveSettings({ apiKey: '' });
+  assert.equal(store.getSettings().apiKey, '');
+  void before;
+});
+
+// ---------- 5. 云端教材目录与问答服务 ----------
+group('cloud-kb 目录 / services/query');
+check('云端教材 59 本、片段总数与问答范围', () => {
+  assert.equal(cloudKb.books().length, 59);
+  assert.ok(cloudKb.totalChunks() > 90000, 'totalChunks=' + cloudKb.totalChunks());
+  assert.equal(cloudKb.bankBookCount('qbank') > 0, true);
+  const first = cloudKb.books()[0];
+  assert.equal(cloudKb.isCloudDoc(first.id), true);
+  const opts = query.getScopeOptions();
+  assert.equal(opts[0].id, '');
+  assert.ok(opts.length >= 60);
+});
+check('hasApiKey 判定逻辑', () => {
+  assert.equal(query.hasApiKey({ provider: 'ark', apiKey: '' }), false);
+  assert.equal(query.hasApiKey({ provider: 'ark', apiKey: 'sk-x' }), true);
+  assert.equal(query.hasApiKey({ provider: 'cloudbase' }), true);
+  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true }), true);
+});
+check('features 为完整 AI 版（full）', () => {
+  assert.equal(features.MODE, 'full');
+  assert.equal(features.isOn('chat'), true);
+  assert.equal(features.isOn('quizAi'), true);
+  assert.equal(features.isOn('chatExport'), true);
+});
+check('pageImages.autoSetForPdf 稳定可复现', () => {
+  const a = pageImages.autoSetForPdf('外科学 第10版.pdf', 12345);
+  const b = pageImages.autoSetForPdf('外科学 第10版.pdf', 12345);
+  assert.ok(a.startsWith('pdf-'));
+  assert.equal(a, b);
+  assert.notEqual(a, pageImages.autoSetForPdf('外科学 第10版.pdf', 12346));
+});
+check('cloud.js 默认网关与密钥配置', () => {
+  const cfg = cloud.getCloudConfig();
+  assert.equal(cfg.envId, 'med-cabin-d4ge2uvfy41e2e806');
+  assert.ok(cfg.gateway.includes('api.tcloudbasegateway.com'));
+  cloud.setCloudConfig({ apiKey: 'pk_test' });
+  assert.equal(cloud.cloudConfigured(), true);
+  assert.equal(cloud.storageObjectUrl('pages/a/p1.jpg').endsWith('/v1/storages/object/default/pages/a/p1.jpg'), true);
+  assert.equal(cloud.fileIDToKey('cloud://env.bucket/default/pages/a/p1.jpg'), 'default/pages/a/p1.jpg');
+  cloud.setCloudConfig({ apiKey: '' });
+});
+
+// ---------- 6. 刷题 ----------
+group('quiz 错题 / 收藏 / 战绩');
+check('常量与知识点', () => {
+  assert.equal(quiz.ROUND_SIZE, 10);
+  assert.equal(quiz.QUESTION_TIMEOUT, 30);
+  assert.ok(quiz.SUBJECTS.length > 0);
+  assert.ok(quiz.allPoints().length > 0);
+  assert.equal(quiz.randomPoints(1).length, 1);
+});
+check('错题本：加入 → 复习两次掌握移出', () => {
+  quiz.addWrong({ subjectId: 's1', subjectName: '内科学', pointTitle: '高血压', question: 'Q1', options: ['a', 'b', 'c', 'd', 'e'], answerIndex: 0, myAnswer: 1, explanation: 'x', pointContent: 'p', source: 'textbook' });
+  const list = quiz.getWrong();
+  assert.equal(list.length, 1);
+  const wid = list[0].id;
+  const r1 = quiz.reviewWrongCorrect(wid);
+  assert.equal(!!r1.mastered, false);
+  const r2 = quiz.reviewWrongCorrect(wid);
+  assert.equal(!!r2.mastered, true);
+  assert.equal(quiz.getWrong().length, 0);
+});
+check('收藏：加入 / 判断 / 取消', () => {
+  quiz.addFav({ subjectId: 's1', subjectName: '内科学', pointTitle: '高血压', question: 'favQ', options: ['a', 'b', 'c', 'd', 'e'], answerIndex: 0, explanation: 'x', pointContent: 'p', source: 'textbook' });
+  assert.equal(quiz.isFav('favQ'), true);
+  quiz.removeFav('favQ');
+  assert.equal(quiz.isFav('favQ'), false);
+});
+check('战绩记录一局', () => {
+  const before = quiz.getStats().roundsPlayed || 0;
+  const s = quiz.recordRound({ correct: 8, total: 10, bestStreakInRound: 5, durationSec: 100 });
+  assert.equal(s.roundsPlayed, before + 1);
+  assert.ok(s.bestStreak >= 5);
+});
+
+// ---------- 7. 文献速递纯函数 ----------
+group('literature 筛选 / 翻译解析 / 指标合并');
+check('filterPapers 分区与 IF 过滤', () => {
+  const list = [
+    { pmid: '1', metricsStatus: 'ok', cas: 1, impactFactor: 12.5 },
+    { pmid: '2', metricsStatus: 'ok', cas: 3, impactFactor: 3.2 },
+    { pmid: '3', metricsStatus: 'not_found', cas: 0, impactFactor: null },
+    { pmid: '4', metricsStatus: 'loading' },
+  ];
+  assert.equal(literature.filterPapers(list, { cas: '1', ifMin: '5' }).length, 1);
+  assert.equal(literature.filterPapers(list, { cas: '3', ifMin: 'all' }).length, 1);
+  assert.equal(literature.filterPapers(list, { cas: 'none', ifMin: 'all' }).length, 1);
+  assert.equal(literature.filterPapers(list, { cas: 'all', ifMin: 'all' }).length, 4);
+});
+check('parseTranslationResponse 解析翻译', () => {
+  const list = [{ pmid: '12345', title: 'A title' }, { pmid: '67890', title: 'B title' }];
+  const out = literature.parseTranslationResponse('{"translations":[{"pmid":"12345","zh":"一个标题"},{"pmid":"67890","zh":"另一个标题"}]}', list);
+  assert.equal(out['12345'], '一个标题');
+  assert.equal(out['67890'], '另一个标题');
+});
+check('mergeRankResults 合并期刊指标并生成标签', () => {
+  const papers = [{ pmid: '1', journal: 'Nature' }, { pmid: '2', journal: 'Unknown J' }];
+  const out = literature.mergeRankResults(papers, [{ journal: 'Nature', ok: true, found: true, cas: 1, casText: '1区', casTop: true, impactFactor: 50.5, ifText: '50.5' }]);
+  assert.equal(out[0].metricsStatus, 'ok');
+  assert.ok(out[0].casLabel.includes('1区'));
+  assert.equal(out[0].ifLabel, 'IF 50.5');
+  assert.equal(out[1].metricsStatus, 'missing');
+});
+check('hydratePaper 兼容旧缓存', () => {
+  const p = literature.hydratePaper({ pmid: '9', title: 'T' });
+  assert.equal(p.metricsStatus, 'loading');
+  assert.equal(p.casLabel, '分区查询中…');
+});
+
+// ---------- 8. 资料库导入链路（services/library）----------
+group('services/library 导入 / 删除资料');
+const library = await import('../src/services/library.js');
+let importedDoc = null;
+await checkAsync('importFile 导入 txt → 解析 → 存片段 → 可检索', async () => {
+  importedDoc = await library.importFile({ name: 'sample-note.txt', bytes: sampleBytes });
+  assert.equal(importedDoc.status, 'ready');
+  assert.ok(importedDoc.chunkCount >= 1, 'chunkCount=' + importedDoc.chunkCount);
+  assert.equal(store.getDoc(importedDoc.id).name, 'sample-note.txt');
+  assert.equal(store.getChunks(importedDoc.id).length, importedDoc.chunkCount);
+  const chunks = store.getChunksForDocs([importedDoc.id]).map((c, i) => Object.assign({}, c, { docId: importedDoc.id, docName: importedDoc.name }));
+  const ranked = retriever.rank('高血压的分级标准', chunks, { topK: 2 });
+  assert.ok(ranked.length >= 1);
+  assert.ok(ranked[0].chunk.text.includes('高血压'));
+  assert.ok(library.usageText().startsWith('资料 '));
+});
+await checkAsync('空文件被拒绝', async () => {
+  let errMsg = '';
+  try { await library.importFile({ name: 'empty.txt', bytes: new Uint8Array(0) }); } catch (e) { errMsg = e.message; }
+  assert.ok(errMsg.includes('为空'), 'errMsg=' + errMsg);
+});
+await checkAsync('removeDoc 删除资料与片段', async () => {
+  assert.ok(importedDoc && importedDoc.id);
+  library.removeDoc(importedDoc.id);
+  assert.equal(store.getDoc(importedDoc.id), null);
+  assert.equal(store.getChunks(importedDoc.id).length, 0);
+});
+
+// ---------- 汇总 ----------
+console.log('\n==========================================');
+console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
+if (fail) {
+  console.log('失败项：\n - ' + failures.join('\n - '));
+  process.exit(1);
+}
+console.log('ALL APP CORE TESTS PASSED');

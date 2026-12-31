@@ -1,0 +1,47 @@
+{
+  "pages": [
+    {
+      "path": "pages/chat/chat",
+      "style": { "navigationBarTitleText": "MED小屋 · 问答" }
+    },
+    {
+      "path": "pages/kb/kb",
+      "style": { "navigationBarTitleText": "知识库" }
+    },
+    {
+      "path": "pages/quiz/quiz",
+      "style": { "navigationBarTitleText": "刷题小游戏" }
+    },
+    {
+      "path": "pages/lit/lit",
+      "style": { "navigationBarTitleText": "文献速递" }
+    },
+    {
+      "path": "pages/me/me",
+      "style": { "navigationBarTitleText": "我的" }
+    },
+    {
+      "path": "pages/settings/settings",
+      "style": { "navigationBarTitleText": "设置" }
+    }
+  ],
+  "tabBar": {
+    "color": "#8a8f98",
+    "selectedColor": "#5b5bd6",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/chat/chat", "text": "问答" },
+      { "pagePath": "pages/kb/kb", "text": "知识库" },
+      { "pagePath": "pages/quiz/quiz", "text": "刷题" },
+      { "pagePath": "pages/lit/lit", "text": "文献" },
+      { "pagePath": "pages/me/me", "text": "我的" }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "MED小屋",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f4f5f9"
+  }
+}

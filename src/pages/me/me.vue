@@ -1,0 +1,151 @@
+<template>
+  <view class="page me-page">
+    <view class="card hero">
+      <view class="hero-title">MED小屋</view>
+      <view class="muted">完整 AI 版 · v{{ version }} · 医学教材知识库问答 / 刷题 / 文献速递</view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">数据概览</view>
+      <view class="stat-grid">
+        <view class="stat"><view class="stat-num">{{ cloudBooks }}</view><view class="muted">云端教材（本）</view></view>
+        <view class="stat"><view class="stat-num">{{ cloudChunks }}</view><view class="muted">云端原文片段</view></view>
+        <view class="stat"><view class="stat-num">{{ local.docs }}</view><view class="muted">我的资料（份）</view></view>
+        <view class="stat"><view class="stat-num">{{ local.chunks }}</view><view class="muted">资料片段</view></view>
+      </view>
+      <view class="stat-grid stat-grid-second">
+        <view class="stat"><view class="stat-num">{{ local.qa }}</view><view class="muted">问答记录</view></view>
+        <view class="stat"><view class="stat-num">{{ quizStats.roundsPlayed || 0 }}</view><view class="muted">刷题局数</view></view>
+        <view class="stat"><view class="stat-num">{{ wrongCount }}</view><view class="muted">错题</view></view>
+        <view class="stat"><view class="stat-num">{{ favCount }}</view><view class="muted">收藏题</view></view>
+      </view>
+    </view>
+
+    <view class="card menu-card">
+      <view class="menu-item" @click="goSettings">
+        <text class="menu-icon">⚙️</text>
+        <view class="grow">
+          <view class="menu-title">设置</view>
+          <view class="muted">AI 模型 · 云端接入 · 期刊指标</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu-item" @click="goKb">
+        <text class="menu-icon">📚</text>
+        <view class="grow">
+          <view class="menu-title">知识库</view>
+          <view class="muted">云端教材 59 本 + 我的资料库</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu-item" @click="showAbout">
+        <text class="menu-icon">ℹ️</text>
+        <view class="grow">
+          <view class="menu-title">关于 MED小屋</view>
+          <view class="muted">数据存储与隐私说明</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu-item" @click="clearQa">
+        <text class="menu-icon">🧹</text>
+        <view class="grow">
+          <view class="menu-title">清空问答记录</view>
+          <view class="muted">仅清除本机历史记录（{{ local.qa }} 条）</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">当前模型</view>
+      <view class="row between">
+        <view class="grow">
+          <view class="menu-title">{{ engineLabel }}</view>
+          <view class="muted">{{ modelLabel }} · {{ hasKey ? 'API Key 已配置' : '未配置 API Key' }}</view>
+        </view>
+        <view class="btn btn-sm" @click="goSettings">更换</view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import store from '../../core/utils/store.js';
+import cloudKb from '../../core/utils/cloud-kb.js';
+import quiz from '../../core/utils/quiz.js';
+import llm from '../../core/utils/llm.js';
+import * as query from '../../services/query.js';
+
+const version = '0.1.0';
+const cloudBooks = ref(0);
+const cloudChunks = ref(0);
+const local = ref({ docs: 0, chunks: 0, qa: 0 });
+const quizStats = ref({});
+const wrongCount = ref(0);
+const favCount = ref(0);
+const engineLabel = ref('');
+const modelLabel = ref('');
+const hasKey = ref(false);
+
+function refresh() {
+  cloudBooks.value = (cloudKb.books() || []).length;
+  cloudChunks.value = cloudKb.totalChunks();
+  local.value = store.getStats();
+  quizStats.value = quiz.getStats();
+  wrongCount.value = quiz.getWrong().length;
+  favCount.value = quiz.getFav().length;
+  const settings = store.getSettings();
+  engineLabel.value = llm.providerLabel(settings);
+  modelLabel.value = llm.resolveModel(settings);
+  hasKey.value = query.hasApiKey(settings);
+}
+
+function goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }); }
+function goKb() { uni.switchTab({ url: '/pages/kb/kb' }); }
+
+function showAbout() {
+  uni.showModal({
+    title: '关于 MED小屋',
+    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏只保存在本机。AI 回答由你在「设置」中选择的大模型服务生成，引用原文一律使用原文件对应页的直接截图或原文片段。',
+    showCancel: false,
+    confirmText: '知道了',
+  });
+}
+
+function clearQa() {
+  uni.showModal({
+    title: '清空问答记录',
+    content: '将清空本机全部问答历史记录，确定继续？',
+    confirmText: '清空',
+    confirmColor: '#d64545',
+    success: (res) => {
+      if (!res.confirm) return;
+      store.clearQA();
+      refresh();
+      uni.showToast({ title: '已清空', icon: 'none' });
+    },
+  });
+}
+
+onShow(async () => {
+  if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
+  refresh();
+});
+</script>
+
+<style scoped>
+.hero { padding: 32rpx 28rpx; }
+.hero-title { font-size: 44rpx; font-weight: 800; color: #5b5bd6; margin-bottom: 8rpx; }
+.stat-grid { display: flex; }
+.stat-grid-second { margin-top: 24rpx; }
+.stat { flex: 1; text-align: center; }
+.stat-num { font-size: 36rpx; font-weight: 700; color: #1f2329; }
+.menu-card { padding: 8rpx 24rpx; }
+.menu-item { display: flex; align-items: center; padding: 22rpx 0; border-bottom: 1rpx solid #f0f1f5; gap: 16rpx; }
+.menu-item:last-child { border-bottom: none; }
+.menu-icon { font-size: 34rpx; }
+.menu-title { font-size: 30rpx; font-weight: 600; }
+.menu-arrow { color: #c0c4cc; font-size: 36rpx; }
+</style>
