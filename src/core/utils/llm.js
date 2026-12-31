@@ -404,7 +404,7 @@ function chatDirect(options) {
   if (options.maxTokens) body.max_tokens = options.maxTokens;
   if (!isReasoner) {
     body.temperature = options.temperature === undefined ? 0.1 : options.temperature;
-    if (options.json && (provider.id === 'deepseek' || provider.id === 'ark')) {
+    if (options.json && (provider.id === 'deepseek' || provider.id === 'ark' || provider.id === 'zhipu')) {
       body.response_format = { type: 'json_object' };
     }
   }

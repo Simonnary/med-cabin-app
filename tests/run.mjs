@@ -125,6 +125,43 @@ check('qa.parseAnswer 解析 JSON 回答与引用核对', () => {
   assert.equal(res.citations.length, 1);
   assert.equal(res.citations[0].verified, true);
 });
+check('qa.parseAnswer 容错解析模型输出的不严格 JSON（换行/尾随逗号/截断/代码块/兜底）', () => {
+  const quote = '表3-5-1 血压水平分类和定义 单位：mmHg 分类 收缩压 舒张压 正常血压 < 120 和 < 80 正常高值血压 120～139 和 / 或 80～89 高血压 ≥140 和 / 或 ≥90 1级高血压（轻度） 140～159 和 / 或 90～99';
+  const ranked = [{ chunk: { docId: 'doc_test', docName: '内科学 第10版', index: 0, text: quote, page: 291 }, score: 1 }];
+  // 1) 字符串内出现未转义换行（模型直接写多行）
+  const literalNewline = '{\n"answer":"根据【资料片段 1】，高血压分级标准为：1级高血压（轻度）140～159和/或90～99。",\n"outline":[{"title":"血压水平分类和定义","children":[{"title":"分类 收缩压 舒张压","children":[{"title":"正常血压 < 120 和 < 80"}]}]}],\n"citations":[{"index":1,"quote":"表3-5-1 血压水平分类和定义\n单位：mmHg 分类 收缩压 舒张压\n正常血压 < 120 和 < 80"}]\n}';
+  const r1 = qa.parseAnswer(literalNewline, ranked, { mode: 'outline' });
+  assert.equal(r1.parsed, true);
+  assert.ok(r1.answer.startsWith('根据【资料片段 1】'), r1.answer);
+  assert.ok(r1.outline && r1.outline.length === 1);
+  assert.equal(r1.citations.length, 1);
+  // 2) 尾随逗号
+  const trailing = '{"answer":"尾随逗号测试","outline":[{"title":"根","children":[{"title":"子"},],},],"citations":[{"index":1,"quote":"' + quote + '"},],}';
+  const r2 = qa.parseAnswer(trailing, ranked, { mode: 'outline' });
+  assert.equal(r2.parsed, true);
+  assert.equal(r2.answer, '尾随逗号测试');
+  assert.ok(r2.outline && r2.outline.length === 1);
+  // 3) 输出截断（末尾缺少 } ）
+  const good = JSON.stringify({ answer: '截断测试回答', citations: [{ index: 1, quote: quote }] });
+  const r3 = qa.parseAnswer(good.slice(0, good.length - 1), ranked, {});
+  assert.equal(r3.parsed, true);
+  assert.equal(r3.answer, '截断测试回答');
+  // 4) 代码块包裹 + 前后说明文字
+  const fenced = '解析结果如下：\n```json\n' + good + '\n```\n以上。';
+  const r4 = qa.parseAnswer(fenced, ranked, {});
+  assert.equal(r4.parsed, true);
+  assert.equal(r4.answer, '截断测试回答');
+  // 5) 无法整体解析的坏 JSON：兜底提取 answer，绝不把原始 JSON 显示为答案
+  const broken = '{"answer":"兜底提取的答案","outline":[ 这不是合法 JSON';
+  const r5 = qa.parseAnswer(broken, ranked, {});
+  assert.equal(r5.answer, '兜底提取的答案');
+  assert.ok(!r5.answer.includes('"answer"'));
+  assert.ok(r5.citations.length >= 1);
+  // 6) 完全不是 JSON 的普通文本保持原样
+  const plain = qa.parseAnswer('普通文本回答，没有 JSON。', ranked, {});
+  assert.equal(plain.parsed, false);
+  assert.equal(plain.answer, '普通文本回答，没有 JSON。');
+});
 check('qa.decideMode 可判定问答模式', () => {
   const ranked = [{ chunk: { docId: 'doc_test', docName: '测试资料', index: 0, text: '高血压分为 1 级、2 级和 3 级' }, score: 1 }];
   const mode = qa.decideMode('高血压的分级标准是什么', ranked);
@@ -448,6 +485,18 @@ await checkAsync('llm 游客免费通道：调用 medAi guestFree，不传任何
     assert.ok(query.friendlyAiError(new Error(msg)).includes('免费通道'));
   } finally {
     if (orig) wx.cloud.callFunction = orig; else delete wx.cloud.callFunction;
+  }
+});
+await checkAsync('llm 直接调用：智谱 json:true 时带 response_format json_object', async () => {
+  let captured = null;
+  const orig = wx.request;
+  wx.request = (o) => { captured = o.data; o.success({ statusCode: 200, data: { choices: [{ message: { content: '{"answer":"ok"}' } }], model: 'glm-4.7-flash' } }); };
+  try {
+    await llmCore.chat({ settings: { provider: 'zhipu', model: 'glm-4.7-flash', apiKey: 'sk-direct-test' }, messages: [{ role: 'user', content: 'hi' }], json: true });
+    assert.ok(captured && captured.response_format && captured.response_format.type === 'json_object', JSON.stringify(captured));
+    assert.equal(captured.model, 'glm-4.7-flash');
+  } finally {
+    wx.request = orig;
   }
 });
 check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判定 / 翻译开关', () => {
