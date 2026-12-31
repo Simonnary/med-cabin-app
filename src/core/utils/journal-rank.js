@@ -1,8 +1,8 @@
 
 // 调用云函数 medImport 的 journalRank action，批量查询期刊中科院分区与 JCR 影响因子。
 // 用户可在「我的 → 设置 → AI 模型设置 → 文献期刊指标」填写自己的 EasyScholar SecretKey：
-// Key 只保存在本机存储 med_easyscholar_key_v1（不参与云同步、不打印），查询时随云函数请求
-// 经 HTTPS 传给 medImport，优先于服务端共享 Key 使用。
+// Key 保存在本机存储 med_easyscholar_key_v1（不打印；开启「API 配置加密同步」后仅以 AES-256-GCM 密文随配置上传），
+// 查询时随云函数请求经 HTTPS 传给 medImport，优先于服务端共享 Key 使用。
 
 const STORAGE_KEY = 'med_easyscholar_key_v1';
 const SECRET_KEY_RE = /^[A-Za-z0-9._-]{8,128}$/;
