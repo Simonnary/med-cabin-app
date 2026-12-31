@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
@@ -58,10 +59,12 @@ delete appPkg.devDependencies;
 delete appPkg.scripts;
 fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify(appPkg, null, 2), 'utf8');
 fs.copyFileSync(path.join(here, 'main.js'), path.join(appDir, 'main.js'));
+fs.copyFileSync(path.join(here, 'preload.js'), path.join(appDir, 'preload.js'));
+fs.copyFileSync(path.join(here, 'updater.cjs'), path.join(appDir, 'updater.cjs'));
 copyDir(web, path.join(appDir, 'web'));
 fs.writeFileSync(
   path.join(outDir, '使用说明.txt'),
-  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」，可填自己的 API Key（火山方舟 / 智谱 / DeepSeek），或打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取）。\r\n刷题 / 知识库 / 实验 / 文献速递无需 Key 即可使用；问答下方可对回答点赞 / 点踩纠正 / 反馈给作者。\r\n',
+  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n自动更新：启动时自动检查新版本并弹窗提示，也可在「我的 → 设置 → 桌面端更新」手动检查；下载完成后点「立即重启」自动替换并重启（请把程序放在有写入权限的目录）。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」，可填自己的 API Key（火山方舟 / 智谱 / DeepSeek），或打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取）。\r\n刷题 / 知识库 / 实验 / 文献速递无需 Key 即可使用；问答下方可对回答点赞 / 点踩纠正 / 反馈给作者。\r\n',
   'utf8'
 );
 
@@ -77,5 +80,28 @@ execFileSync(
 );
 
 const mb = (n) => (n / 1024 / 1024).toFixed(1) + ' MB';
+
+// 生成自动更新清单：latest.json 随 zip 一起放到 GitHub Release 附件（并可选镜像到 CloudBase 静态托管）
+const zipSize = fs.statSync(zipPath).size;
+const hash = crypto.createHash('sha256');
+const fd = fs.openSync(zipPath, 'r');
+const buf = Buffer.alloc(1024 * 1024);
+let read = 0;
+while ((read = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, read));
+fs.closeSync(fd);
+const manifest = {
+  version: pkg.version,
+  url: `https://github.com/Simonnary/med-cabin-app/releases/download/v${pkg.version}/${zipName}`,
+  sha256: hash.digest('hex'),
+  size: zipSize,
+  publishedAt: new Date().toISOString(),
+  notes: process.env.MED_UPDATE_NOTES || '',
+};
+if (process.env.MED_UPDATE_MIRROR_URL) manifest.mirrorUrl = process.env.MED_UPDATE_MIRROR_URL;
+const manifestPath = path.join(outRoot, 'latest.json');
+fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
 console.log('OK 目录:', outDir);
-console.log('OK 压缩包:', zipPath, mb(fs.statSync(zipPath).size));
+console.log('OK 压缩包:', zipPath, mb(zipSize));
+console.log('OK 更新清单:', manifestPath);
+console.log('发布提醒：把 zip 与 latest.json 上传到 GitHub Release（tag v' + pkg.version + '）；可选把 latest.json 部署到 CloudBase 静态托管 updates/desktop/latest.json 作为国内更新源。');

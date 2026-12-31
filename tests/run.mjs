@@ -547,6 +547,154 @@ await checkAsync('底部 tabBar 为四模块（知识库/实验/文献速递/我
   assert.equal(paths[0], 'pages/kb/kb');
 });
 
+// ---------- 11. 桌面端自动更新（desktop/updater.cjs） ----------
+group('桌面端自动更新（desktop/updater.cjs）');
+const updater = (await import('../desktop/updater.cjs')).default;
+const nodeFs = await import('node:fs');
+const nodeOs = await import('node:os');
+const nodePath = await import('node:path');
+const nodeHttp = await import('node:http');
+const { execFileSync } = await import('node:child_process');
+
+check('版本比较与规范化', () => {
+  assert.equal(updater.normalizeVersion('v0.2.0'), '0.2.0');
+  assert.equal(updater.normalizeVersion('bad'), '');
+  assert.equal(updater.compareVersions('0.1.3', '0.2.0'), -1);
+  assert.equal(updater.compareVersions('v0.2.0', '0.2.0'), 0);
+  assert.equal(updater.compareVersions('0.10.0', '0.9.9'), 1);
+  assert.equal(updater.compareVersions('1.0.0', '0.99.99'), 1);
+  assert.throws(() => updater.compareVersions('x', '1.0.0'));
+});
+
+check('更新清单规范化（自建 latest.json 与 GitHub Release 两种结构）', () => {
+  const custom = updater.normalizeManifest({
+    version: 'v0.2.0',
+    url: 'https://example.com/a.zip',
+    mirrorUrl: 'https://example.com/mirror.zip',
+    sha256: 'A'.repeat(64),
+    size: 123,
+    notes: '更新说明',
+  });
+  assert.equal(custom.version, '0.2.0');
+  assert.deepEqual(custom.urls, ['https://example.com/a.zip', 'https://example.com/mirror.zip']);
+  assert.equal(custom.sha256, 'a'.repeat(64));
+  assert.equal(custom.size, 123);
+  assert.equal(custom.notes, '更新说明');
+  const gh = updater.normalizeManifest({
+    tag_name: 'v0.3.0',
+    body: 'fix',
+    html_url: 'https://github.com/x/releases/tag/v0.3.0',
+    assets: [
+      { name: 'source.zip', browser_download_url: 'https://github.com/x/source.zip' },
+      { name: 'med-cabin-desktop-win-x64-v0.3.0.zip', browser_download_url: 'https://github.com/x/desk.zip', size: 999, digest: 'sha256:' + 'b'.repeat(64) },
+    ],
+  });
+  assert.equal(gh.version, '0.3.0');
+  assert.deepEqual(gh.urls, ['https://github.com/x/desk.zip']);
+  assert.equal(gh.sha256, 'b'.repeat(64));
+  assert.equal(gh.size, 999);
+  assert.equal(gh.htmlUrl, 'https://github.com/x/releases/tag/v0.3.0');
+  assert.throws(() => updater.normalizeManifest({ tag_name: 'v0.3.0', assets: [] }), /未提供 Windows 桌面端安装包/);
+  assert.throws(() => updater.normalizeManifest({ version: '0.2.0' }), /缺少下载地址/);
+  assert.throws(() => updater.normalizeManifest('not json'), /合法 JSON/);
+});
+
+check('evaluateUpdate 判断是否有新版本', () => {
+  const m = updater.normalizeManifest({ version: '0.2.0', url: 'https://example.com/a.zip', notes: 'n' });
+  const up = updater.evaluateUpdate('0.1.3', m);
+  assert.equal(up.available, true);
+  assert.equal(up.current, '0.1.3');
+  assert.equal(up.latest, '0.2.0');
+  assert.equal(updater.evaluateUpdate('0.2.0', { version: '0.2.0', url: 'https://example.com/a.zip' }).available, false);
+  assert.equal(updater.evaluateUpdate('0.3.0', { version: '0.2.0', url: 'https://example.com/a.zip' }).available, false);
+});
+
+check('manifestUrls 支持环境变量覆盖，默认 CloudBase 优先、GitHub 兜底', () => {
+  assert.deepEqual(updater.manifestUrls({ MED_UPDATE_MANIFEST_URL: 'https://a/1.json, https://b/2.json' }), ['https://a/1.json', 'https://b/2.json']);
+  const def = updater.manifestUrls({});
+  assert.ok(def[0].includes('tcloudbaseapp.com/updates/desktop/latest.json'));
+  assert.ok(def[1].includes('api.github.com/repos/Simonnary/med-cabin-app/releases/latest'));
+});
+
+check('apply 脚本为纯 ASCII 且通过环境变量传递路径', () => {
+  const script = updater.buildApplyScript();
+  assert.ok(/^[\x00-\x7F]*$/.test(script), 'apply 脚本必须为纯 ASCII');
+  assert.ok(script.includes('$env:MED_UPDATE_PID'));
+  assert.ok(script.includes('$env:MED_UPDATE_SRC'));
+  assert.ok(script.includes('$env:MED_UPDATE_DST'));
+  assert.ok(script.includes('$env:MED_UPDATE_EXE'));
+  assert.ok(script.includes('robocopy'));
+  assert.ok(script.includes('Start-Process'));
+  assert.ok(!script.includes('MED小屋'), '脚本本体不应包含中文路径');
+});
+
+// 本地回环 HTTP 服务器：验证 检查更新 → 下载（含 302 重定向）→ SHA-256 校验 → 解压 全链路（不访问外网）
+await checkAsync('检查更新 / 下载 / SHA-256 校验 / 解压 全链路（本地 HTTP 服务器）', async () => {
+  if (process.platform !== 'win32') return; // 桌面端更新仅支持 Windows（解压依赖 Expand-Archive）
+  const tmpRoot = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'medcabin-updater-test-'));
+  const srcDir = nodePath.join(tmpRoot, 'src');
+  const packDir = nodePath.join(tmpRoot, 'pack');
+  nodeFs.mkdirSync(nodePath.join(srcDir, 'resources', 'app'), { recursive: true });
+  nodeFs.writeFileSync(nodePath.join(srcDir, 'MED小屋.exe'), 'fake-exe-content');
+  nodeFs.writeFileSync(nodePath.join(srcDir, 'resources', 'app', 'main.js'), '// fake main');
+  nodeFs.mkdirSync(packDir, { recursive: true });
+  const zipPath = nodePath.join(packDir, 'desktop.zip');
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Path "${srcDir}\\*" -DestinationPath "${zipPath}" -Force`], { stdio: 'pipe', windowsHide: true });
+  const hash = await updater.sha256File(zipPath);
+  const zipBuf = nodeFs.readFileSync(zipPath);
+  let manifestJson = '';
+  const server = nodeHttp.createServer((req, res) => {
+    if (req.url === '/latest.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(manifestJson);
+      return;
+    }
+    if (req.url === '/r.zip') {
+      res.writeHead(302, { Location: '/pkg.zip' });
+      res.end();
+      return;
+    }
+    if (req.url === '/pkg.zip') {
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zipBuf.length });
+      res.end(zipBuf);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  try {
+    manifestJson = JSON.stringify({ version: '0.2.0', url: base + '/r.zip', sha256: hash, size: zipBuf.length, notes: '测试更新' });
+    const info = await updater.checkForUpdate({ currentVersion: '0.1.3', urls: [base + '/latest.json'], timeoutMs: 5000 });
+    assert.equal(info.available, true);
+    assert.equal(info.latest, '0.2.0');
+    assert.equal(info.sha256, hash);
+    let progressCalled = false;
+    const prepared = await updater.prepareUpdate({
+      info: info,
+      tempDir: nodePath.join(tmpRoot, 'tmp'),
+      installDir: nodePath.join(tmpRoot, 'install'),
+      exeName: 'MED小屋.exe',
+      onProgress: () => { progressCalled = true; },
+      timeoutMs: 5000,
+    });
+    assert.equal(progressCalled, true, '下载进度回调应被调用');
+    assert.ok(nodeFs.existsSync(nodePath.join(prepared.stagingDir, 'MED小屋.exe')));
+    assert.ok(nodeFs.existsSync(nodePath.join(prepared.stagingDir, 'resources', 'app', 'main.js')));
+    // SHA-256 不匹配必须拒绝
+    const badInfo = Object.assign({}, info, { sha256: 'c'.repeat(64) });
+    await assert.rejects(() => updater.prepareUpdate({
+      info: badInfo, tempDir: nodePath.join(tmpRoot, 'tmp'), installDir: nodePath.join(tmpRoot, 'install'), exeName: 'MED小屋.exe', timeoutMs: 5000,
+    }), /SHA-256/);
+    // 没有新版本时不触发更新
+    assert.equal(updater.evaluateUpdate('0.2.0', { version: '0.2.0', url: base + '/pkg.zip' }).available, false);
+  } finally {
+    server.close();
+    try { nodeFs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+  }
+});
+
 // ---------- 汇总 ----------
 console.log('\n==========================================');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

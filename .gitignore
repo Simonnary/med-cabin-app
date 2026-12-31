@@ -26,3 +26,6 @@ android/www
 android/build
 # 本地生成的 debug 签名证书（不入库；缺失时 android/build.ps1 会自动重新生成）
 android/keystore
+
+# port-core.mjs 对小程序的 APP 定制文件（llm/qa/store）生成的待合并候选，不入库
+scripts/port-candidates/

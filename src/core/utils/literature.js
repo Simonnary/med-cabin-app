@@ -7,6 +7,7 @@ const TIME_OPTIONS = [
   { value: 30, label: '近30天' },
   { value: 90, label: '近90天' },
   { value: 365, label: '近1年' },
+  { value: 1095, label: '近3年' },
 ];
 
 const CAS_OPTIONS = [
@@ -24,6 +25,49 @@ const IF_OPTIONS = [
   { value: '10', label: '≥10' },
   { value: '20', label: '≥20' },
 ];
+
+const KIND_OPTIONS = [
+  { value: 'all', label: '全部类型' },
+  { value: 'review', label: '综述' },
+  { value: 'randomized', label: '随机对照' },
+  { value: 'clinical', label: '临床试验' },
+  { value: 'meta', label: 'Meta 分析' },
+  { value: 'guideline', label: '指南/共识' },
+  { value: 'case', label: '病例报告' },
+];
+
+const KIND_KEYWORDS = {
+  review: ['review', 'systematic review'],
+  randomized: ['randomized controlled trial', 'randomized', 'randomised'],
+  clinical: ['clinical trial', 'clinical study'],
+  meta: ['meta-analysis', 'meta analysis'],
+  guideline: ['guideline', 'consensus', 'practice guideline'],
+  case: ['case reports', 'case report'],
+};
+
+function matchKind(kinds, kind) {
+  if (!kind || kind === 'all') return true;
+  const words = KIND_KEYWORDS[kind];
+  if (!words) return true;
+  const text = String(kinds || '').toLowerCase();
+  for (let i = 0; i < words.length; i++) {
+    if (text.indexOf(words[i]) >= 0) return true;
+  }
+  return false;
+}
+
+// 文献速递本地筛选：文章类型（按 PubMed publication type 匹配）与期刊名片段。
+function filterLocalPapers(list, filters) {
+  const items = Array.isArray(list) ? list : [];
+  const f = filters || {};
+  const kind = String(f.kind || 'all');
+  const journal = String(f.journal || '').trim().toLowerCase();
+  return items.filter(function (item) {
+    if (!matchKind(item.kinds, kind)) return false;
+    if (journal && String(item.journal || '').toLowerCase().indexOf(journal) < 0) return false;
+    return true;
+  });
+}
 
 function normalizeName(name) {
   return String(name || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -239,6 +283,9 @@ export default {
   TIME_OPTIONS: TIME_OPTIONS,
   CAS_OPTIONS: CAS_OPTIONS,
   IF_OPTIONS: IF_OPTIONS,
+  KIND_OPTIONS: KIND_OPTIONS,
+  matchKind: matchKind,
+  filterLocalPapers: filterLocalPapers,
   filterPapers: filterPapers,
   mergeRankResults: mergeRankResults,
   applyRankToPaper: applyRankToPaper,

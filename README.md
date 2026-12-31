@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.3.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.3.apk`（约 350 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.2.0.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起） |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.2.0.apk`（约 350 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
+
+**v0.2.0 更新**：① **桌面端自动更新**：Windows 桌面端启动 5 秒后自动检查新版本（「我的 → 设置 → 桌面端更新」也可手动检查），弹窗确认后下载 zip、校验 SHA-256、解压到临时目录，点「立即重启」由隐藏 PowerShell 脚本在本进程退出后覆盖程序目录并启动新版本；更新源优先 CloudBase 静态托管 `updates/desktop/latest.json`，未部署时自动回退 GitHub Releases 最新发布 API。② `scripts/port-core.mjs` 保护 APP 定制核心文件（`llm.js` / `qa.js` / `store.js`），重跑同步小程序核心时不再覆盖云端代理口令与反馈纠正记忆（候选写到 `scripts/port-candidates/` 供手动合并）。③ 安卓构建脚本支持正式签名参数（`-Keystore` / `-StorePass` / `-KeyAlias` / `-KeyPass` 或 `MED_ANDROID_*` 环境变量），默认仍为 debug 证书。④ 同步小程序端文献速递新增的「文章类型 / 期刊名」筛选核心逻辑（`src/core/utils/literature.js`）。
 
 **v0.1.3 更新**：① **问答反馈**：每条回答下方新增「👍 有用 / 👎 没帮助 / ✉️ 反馈给作者」——点「没帮助」可填写纠正说明，保存在本机并在后续相似提问时作为「纠正记忆」提醒 AI；点「反馈给作者」会把问题、回答摘要与说明提交到云端供作者查看（不含 API Key / 代理口令等隐私信息）。② **云端代理（免自备 Key）**：设置页 AI 模型设置新增「云端代理」开关与「代理口令」输入框——关注作者公众号并发送「小程序API」获取口令，即可通过云端 `medAi` 使用问答与标题翻译；口令由云函数校验，错误或未配置时给出明确提示，旧版本无口令的代理设置会自动关闭。③ 文献速递中文关键词自动转英文检索式（PubMed 不收录中文，避免返回与输入无关的文献）。④ 底部导航改为四模块 **知识库 / 实验 / 文献速递 / 我的**，移植小程序的实验功能（日程表、流程卡片、实验知识、实验详情、安排实验日程）并补齐 4 组 tabBar 图标。
 
@@ -37,7 +39,7 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | 实验 | `src/pages/exp/exp.vue` 等 | 底部四模块之一，参考小程序移植：实验日程表与提醒开关、流程卡片（13 张教学流程 + 自建卡片、分类筛选与搜索）、实验知识、实验详情、安排实验日程 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
 | 我的 | `src/pages/me/me.vue` | 数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
-| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示 |
+| 设置 | `src/pages/settings/settings.vue` | AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 检查更新 / 下载并更新，H5 与安卓不显示） |
 
 ---
 
@@ -64,10 +66,12 @@ med-cabin-app/
 │  │  └─ feedback.js           # 作者反馈提交（medImport feedback action）
 │  ├─ core/utils/feedback.js   # 本地问答反馈存储、相似问题匹配与「纠正记忆」生成
 │  └─ pages/                   # 9 个页面（kb / exp / exp-detail / schedule-add / lit / me / chat / quiz / settings）
-├─ scripts/port-core.mjs       # 从小程序端 miniprogram/utils + data 生成 src/core（CJS → ESM）
+├─ scripts/port-core.mjs       # 从小程序端 miniprogram/utils + data 生成 src/core（CJS → ESM；APP 定制文件受保护不覆盖）
 ├─ desktop/                    # Windows 桌面端（Electron 壳：本地 HTTP 服务托管 H5 + BrowserWindow）
-│  ├─ main.js                  # 主进程（单实例锁、外链走系统浏览器、MED_SELFTEST_OUT 自检模式）
-│  ├─ pack.mjs                 # 把 dist/build/h5 与 electron 运行时合成便携版目录并打 zip
+│  ├─ main.js                  # 主进程（单实例锁、外链走系统浏览器、自动更新检查/下载/重启、更新 IPC、MED_SELFTEST_OUT 自检模式）
+│  ├─ preload.js               # 预加载桥：向页面暴露 window.medDesktopUpdate（isDesktop / getVersion / check / install）
+│  ├─ updater.cjs              # 自动更新核心（版本比较、清单解析、下载、SHA-256、解压、覆盖重启脚本；纯 Node，可被 tests 引入）
+│  ├─ pack.mjs                 # 把 dist/build/h5 与 electron 运行时合成便携版目录并打 zip，同时生成 latest.json 更新清单
 │  └─ package.json
 ├─ android/                    # 安卓端（Android WebView 壳，不用 Gradle / Android Studio）
 │  ├─ AndroidManifest.xml      # package=com.medcabin.app，minSdk 24 / targetSdk 34
@@ -84,7 +88,7 @@ med-cabin-app/
 
 ### 架构要点
 
-1. **core 层与小程序同源**：`scripts/port-core.mjs` 把 `../miniprogram/utils`、`../miniprogram/data` 的 CommonJS 模块改写成 ESM，业务逻辑一行不改——小程序端修 bug 后重跑 `node scripts/port-core.mjs` 即可同步。
+1. **core 层与小程序同源**：`scripts/port-core.mjs` 把 `../miniprogram/utils`、`../miniprogram/data` 的 CommonJS 模块改写成 ESM，业务逻辑一行不改——小程序端修 bug 后重跑 `node scripts/port-core.mjs` 即可同步。**注意**：`llm.js`、`qa.js`、`store.js` 在 APP 仓库里有小程序端没有的定制改动（v0.1.3 `proxyToken` 云端代理口令、`feedbackGuidance` 纠正记忆注入等），脚本默认只把小程序版本写到 `scripts/port-candidates/`（不入库）而不覆盖，需人工比对合并到 `src/core/utils/`。
 2. **wx 兼容层**：core 里原有的 `wx.*` 调用保持原样，由 `src/platform/wx-shim.js` 在浏览器 / App 里注入等价实现（虚拟文件系统、storage、`wx.request` → `uni.request`、`wx.cloud.callFunction` → CloudBase HTTP API）。
 3. **平台差异收敛在 `platform/` 与 `services/`**，页面只写 Vue 3 `<script setup>`。
 4. **引用原文 = 原文件对应页的直接截图**：云端教材经 `cloudKb.ensurePage()`（云函数 `renderPage` 按 `packs/<docId>.pack` 渲染并上传页图）→ `pageImages.resolve()`；本地资料用上传原图或原文片段。
@@ -110,7 +114,7 @@ npx --yes --package @cloudbase/cli@3.10.1 tcb hosting deploy ./dist/build/h5 -e 
 # 构建 App 资源（产物 dist/build/app，由 HBuilderX / uni-app 原生打包）
 npm run build:app
 
-# 运行 Node 离线回归测试（31 项）
+# 运行 Node 离线回归测试（46 项）
 npm test
 ```
 
@@ -121,22 +125,37 @@ npm run build:h5                # 先生成 dist/build/h5
 cd desktop
 npm install                     # 国内网络：npm install --registry=https://registry.npmmirror.com
                                 # 若 Electron 二进制下载慢：$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
-npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.3.zip
+npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.2.0.zip 与 latest.json（含 SHA-256）
 npm start                       # 可选：不打包，直接起 Electron 看效果
 ```
 
 - 桌面端**不是**用 `file://` 打开网页（CloudBase 网关会拒 `Origin: null`），而是 `main.js` 在 `127.0.0.1` 随机端口起一个本地 HTTP 服务托管 `web/`，再用 `BrowserWindow` 加载 `http://127.0.0.1:<port>/index.html` —— 所以网关的 CORS 预检能通过。
 - 目前只提供 Windows x64 打包脚本（`pack.mjs` 用 PowerShell 的 `Compress-Archive` 打 zip）；macOS / Linux 未打包，理论上把 `web/` 交给 `electron-builder` 即可。
 
+### 桌面端自动更新（Windows，v0.2.0 新增）
+
+- **触发方式**：桌面端启动 5 秒后自动检查新版本（同一版本选过「稍后」后不再启动弹窗，手动检查不受影响）；`我的 → 设置 → 桌面端更新` 卡片显示当前版本、手动「检查更新」与「下载并更新」（H5 / 安卓不显示该卡片，桥由 `desktop/preload.js` 注入 `window.medDesktopUpdate`）。
+- **更新流程**：拉取更新清单 → 原生弹窗确认（显示版本 / 大小 / 更新说明）→ 下载 zip（任务栏进度条）→ 校验 SHA-256 → PowerShell `Expand-Archive` 解压到系统临时目录 → 弹窗确认「立即重启」→ 隐藏 PowerShell 脚本等待当前进程退出后用 `robocopy` 覆盖程序目录并启动新版本，自动清理临时文件。
+- **更新源**（依次尝试）：① 环境变量 `MED_UPDATE_MANIFEST_URL`（自测 / 自建镜像，可逗号分隔多个）；② CloudBase 静态托管 `https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/updates/desktop/latest.json`（把 `dist/desktop/latest.json` 部署到 `updates/desktop/` 即启用，未部署时 404 自动跳过）；③ GitHub Releases 最新发布 API（读取 tag 与 `med-cabin-desktop-win-x64-v<版本>.zip` 附件，无需额外维护清单）。
+- **可选国内镜像**：把 zip 与 latest.json 上传到 CloudBase 静态托管（`tcb hosting deploy ./dist/desktop/med-cabin-desktop-win-x64-v0.2.0.zip updates/desktop/med-cabin-desktop-win-x64-v0.2.0.zip -e med-cabin-d4ge2uvfy41e2e806 --verify`，`latest.json` 同理），并在打包时设 `MED_UPDATE_MIRROR_URL=https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/updates/desktop/med-cabin-desktop-win-x64-v0.2.0.zip` 让清单优先走镜像。
+- **发版步骤**：升级版本号（根目录与 `desktop/` 的 `package.json`，并同步 `src/manifest.json`、`src/pages/me/me.vue`、`android/AndroidManifest.xml`、`android/build.ps1` 默认 `-Version`）→ `npm run build:h5` → `cd desktop && npm run pack`（生成 zip + `latest.json`，`latest.json` 含 `version / url / sha256 / size / publishedAt / notes`，可用 `MED_UPDATE_NOTES` 写更新说明）→ 上传 zip 与 `latest.json` 到 GitHub Release（tag `v<版本>`）。
+- **限制**：程序需放在有写入权限的目录（如解压到用户目录）；更新期间请勿移动程序目录；暂不支持 macOS / Linux；不自动回退旧版本（离线验证可用 `MED_UPDATE_MANIFEST_URL` 指向本地清单，`MED_UPDATE_CURRENT_VERSION` 覆盖当前版本号，`MED_UPDATE_DISABLE_AUTO=1` 关闭启动自动检查）。
+
 ### 打包安卓端（Android WebView 壳，无需 Gradle）
 
 ```powershell
 npm run build:h5                # 先生成 dist/build/h5
-pwsh -File android/build.ps1    # 可加 -Version 0.1.3
+pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 ```
 
 - 依赖（二选一）：设置 `JAVA_HOME`（JDK 17）与 `ANDROID_HOME`（含 `build-tools\34.0.0` 和任一 `platforms\android-3x`）；或把它们放到**仓库父目录**的 `.toolchain\jdk17\jdk-17.x\` 与 `.toolchain\android-sdk\`（脚本会自动找）。
 - 脚本流程：`aapt2 compile` → `aapt2 link` → `javac` → `d8` 生成 `classes.dex` → 用 .NET `ZipArchive` 把 `assets/www/`（H5 产物）与 `classes.dex` 打进 APK → `zipalign` → `apksigner sign`（缺省用 `android/keystore/debug.keystore`，不存在会自动用 keytool 生成，密码 `android`，**该证书不入库**）→ `apksigner verify` → `aapt2 dump badging`。
+- **正式签名（可选，v0.2.0 支持）**：默认 debug 证书只适合 GitHub Release 分发；正式上架前先生成并妥善保管自己的证书（`android/keystore/` 已 gitignore，不会入库）：
+  ```powershell
+  keytool -genkeypair -keystore android/keystore/release.jks -alias medcabin -keyalg RSA -keysize 2048 -validity 10000
+  powershell -File android/build.ps1 -Version 0.2.0 -Keystore android/keystore/release.jks -StorePass <密钥库密码> -KeyAlias medcabin -KeyPass <密钥密码>
+  ```
+  也可用环境变量 `MED_ANDROID_KEYSTORE` / `MED_ANDROID_STORE_PASS` / `MED_ANDROID_KEY_ALIAS` / `MED_ANDROID_KEY_PASS`；脚本结束会 `apksigner verify --print-certs` 打印证书信息。注意：更换签名证书后已安装的旧版本无法覆盖安装；证书或密码丢失将无法给已安装用户升级。
 - 两个 Windows 坑（脚本已绕过）：① `aapt2` 打不开带中文的路径 → 所有编译都在 `%TEMP%\medcabin-android-build`（纯英文）里做；② `aapt2 link -A` 在 Windows 上写出的 zip 条目名是 `assets\www\...`（反斜杠），Android 读不到 → assets 改由 `ZipArchive` 以正斜杠写入。
 - 安卓端通过 `WebViewClient.shouldInterceptRequest` 把 `https://localhost/*` 映射到 `assets/www/*`（系统 WebView 的 `file://` 同样有 Origin 问题，所以用 https 伪源）；支持返回键后退、文件选择器（`onShowFileChooser`）、站外链接跳系统浏览器。
 
@@ -182,13 +201,13 @@ pwsh -File android/build.ps1    # 可加 -Version 0.1.3
 
 ## 已知限制 / 后续待办
 
-- **App 原生文件选择**：`services/library.js` 的 `pickFile()` 目前在 H5 用 `uni.chooseFile`；App 原生端需接入 `plus.io` / 原生文件选择器（当前提示「当前端暂不支持选择文件」）。
+- **资料文件选择**：`services/library.js` 的 `pickFile()` 走 H5 的 `uni.chooseFile`；安卓 WebView 壳的 `MainActivity` 已实现 `onShowFileChooser` / `onActivityResult` 文件选择回调（待真机验证）；若自行用 HBuilderX 原生打包（`npm run build:app`），需接入 `plus.io` 原生文件选择器。
 - **AI 问答有两种方式**：① 填自己的模型 API Key（直连火山方舟 / 智谱 / DeepSeek / 自定义接口）；② 打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取），免自备 Key。未配置时会在问答页、文献页顶部提示并给出「去设置」入口。代理口令是校验凭证而不是 API Key，云端真正的模型 Key 只保存在云函数环境变量里；口令可更换，泄露后可重新生成并通知用户。
 - **`wx.cloud.extend.AI` 免 Key 通道（成长计划）仅微信小程序可用**：APP 端设置页不列出该服务商，而是提供功能等价的「云端代理 + 代理口令」；旧版本存下的成长计划设置会在启动时自动迁移为「火山方舟（豆包）+ `doubao-seed-evolving`」，旧版本存下的无口令代理设置会自动关闭并提示填写口令。
 - **历史记录 / 资料库仅本机**：未做跨设备同步。
 - **网页版匿名调用云函数**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读接口 + 反馈写入）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；`medAi` 虽放通网关匿名访问，但函数内强制校验代理口令并限流，没有口令无法消耗模型额度。如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
 - **问答反馈的边界**：AI 反馈（👍/👎 + 纠正说明）保存在本机 `med_feedback_v1`，只对词元匹配的相似问题生效，作为 prompt 里的「纠正记忆」提醒模型；它不能替代检索到的原文依据（资料片段不足时模型仍不会编造）。作者反馈写入云端 `feedback/<日期>/`，目前需在 CloudBase 控制台 / CLI 查看，APP 内未做作者后台。
-- **桌面端 / 安卓端都是「壳 + 同一套 H5」**：界面与能力与网页版完全一致；桌面端只打包了 Windows x64 便携版（无安装器、无自动更新、未做代码签名，SmartScreen 会提示）；安卓端用的是 debug 证书签名的调试包（可安装，但不适合直接上架应用商店），**尚未在真机 / 模拟器上实测**（构建环境无 Android 设备，仅验证了 APK 结构、签名、资源与静态资源条目）。
+- **桌面端 / 安卓端都是「壳 + 同一套 H5」**：界面与能力与网页版完全一致；桌面端只打包了 Windows x64 便携版（无安装器、未做代码签名，SmartScreen 会提示；v0.2.0 起支持应用内自动更新，见上文）；安卓端默认用 debug 证书签名（可安装，但不适合直接上架应用商店），v0.2.0 起可用 `-Keystore` 传入正式证书，**尚未在真机 / 模拟器上实测**（构建环境无 Android 设备，仅验证了 APK 结构、签名、资源与静态资源条目）。
 - **安卓端权限**：只申请了 `INTERNET` 与 `ACCESS_NETWORK_STATE`；不读本地存储、不申请相机 / 麦克风。
 - **iOS 未打包**：需要 macOS + Xcode（或 HBuilderX 云打包），且上架 App Store 需要 Apple 开发者账号（$99/年）与备案；当前只交付 Windows 桌面端 + Android APK + H5。
 - **上架应用商店的资质**：国内安卓商店上架一般需要企业主体、软件著作权、ICP 备案等，个人开发者可先用 GitHub Release 分发；当前版本未做隐私政策弹窗（上架前需补）。

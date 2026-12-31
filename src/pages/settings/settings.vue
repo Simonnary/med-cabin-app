@@ -81,6 +81,19 @@
         <view class="btn btn-ghost" v-if="esState.hasCustom" @click="clearEs">清除</view>
       </view>
     </view>
+
+    <!-- ============ 桌面端更新（仅 Windows 桌面端显示） ============ -->
+    <view class="card" v-if="desktopBridge">
+      <view class="title">桌面端更新</view>
+      <view class="sub">启动时自动检查新版本，也可在这里手动检查并安装；下载完成后重启即可生效</view>
+      <view class="muted tip">当前版本：v{{ desktopVersion || '—' }}</view>
+      <view class="muted tip" v-if="desktopMsg">{{ desktopMsg }}</view>
+      <view class="upd-notes" v-if="desktopInfo && desktopInfo.available && desktopInfo.notes">{{ desktopInfo.notes }}</view>
+      <view class="row btn-row">
+        <view class="btn" @click="checkDesktopUpdate">{{ desktopChecking ? '检查中…' : '检查更新' }}</view>
+        <view class="btn btn-primary" v-if="desktopInfo && desktopInfo.available" @click="installDesktopUpdate">{{ desktopInstalling ? '下载中…' : '下载并更新' }}</view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -290,11 +303,71 @@ function clearEs() {
   });
 }
 
+// 桌面端（Electron）更新桥由 desktop/preload.js 注入；H5 / 安卓版不显示这张卡片
+const desktopBridge = (typeof window !== 'undefined' && window.medDesktopUpdate) ? window.medDesktopUpdate : null;
+const desktopVersion = ref('');
+const desktopChecking = ref(false);
+const desktopInstalling = ref(false);
+const desktopInfo = ref(null);
+const desktopMsg = ref('');
+
+async function initDesktopUpdate() {
+  if (!desktopBridge) return;
+  try {
+    const r = await desktopBridge.getVersion();
+    desktopVersion.value = (r && r.version) || '';
+  } catch (e) { /* ignore */ }
+}
+
+async function checkDesktopUpdate() {
+  if (!desktopBridge || desktopChecking.value) return;
+  desktopChecking.value = true;
+  desktopMsg.value = '';
+  try {
+    const r = await desktopBridge.check();
+    if (!r || !r.ok) {
+      desktopInfo.value = null;
+      desktopMsg.value = '检查失败：' + ((r && r.error) || '网络错误');
+      return;
+    }
+    if (r.available) {
+      desktopInfo.value = r;
+      desktopMsg.value = '发现新版本 v' + r.latest + (r.size ? '（约 ' + (r.size / 1024 / 1024).toFixed(1) + ' MB）' : '');
+    } else {
+      desktopInfo.value = null;
+      desktopMsg.value = '当前已是最新版本 v' + r.current;
+    }
+  } catch (e) {
+    desktopMsg.value = '检查失败：' + ((e && e.message) || '请稍后重试');
+  } finally {
+    desktopChecking.value = false;
+  }
+}
+
+async function installDesktopUpdate() {
+  if (!desktopBridge || desktopInstalling.value || !desktopInfo.value) return;
+  desktopInstalling.value = true;
+  desktopMsg.value = '正在下载更新包，请保持网络畅通，下载完成后会弹窗提示重启…';
+  try {
+    const r = await desktopBridge.install();
+    if (r && r.ok) {
+      desktopMsg.value = r.restarting ? '更新完成，正在重启…' : (r.pendingRestart ? '更新包已下载完成，再次点击「下载并更新」即可重启安装' : '更新完成');
+    } else {
+      desktopMsg.value = '更新失败：' + ((r && r.error) || '请稍后重试');
+    }
+  } catch (e) {
+    desktopMsg.value = '更新失败：' + ((e && e.message) || '请稍后重试');
+  } finally {
+    desktopInstalling.value = false;
+  }
+}
+
 onShow(async () => {
   if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
   loadFromSettings();
   loadCloud();
   loadEs();
+  initDesktopUpdate();
 });
 </script>
 
@@ -313,4 +386,5 @@ onShow(async () => {
 .key-area { min-height: 120rpx; font-size: 24rpx; }
 .tip { margin-top: 14rpx; line-height: 1.6; }
 .warn-tip { margin-top: 16rpx; background: #fff7e8; color: #b26a00; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; }
+.upd-notes { margin-top: 12rpx; background: #f5f6fa; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; color: #4b5563; line-height: 1.6; white-space: pre-wrap; max-height: 240rpx; overflow-y: auto; }
 </style>

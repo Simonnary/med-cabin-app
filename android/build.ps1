@@ -1,4 +1,4 @@
-# MED小屋 安卓端 APK 构建脚本（不依赖 Gradle / Android Studio）
+﻿# MED小屋 安卓端 APK 构建脚本（不依赖 Gradle / Android Studio）
 #
 # 前置：
 #   1) 项目根目录已执行 npm run build:h5（产物 dist/build/h5）
@@ -14,7 +14,12 @@
 param(
   [string]$Jdk = $env:JAVA_HOME,
   [string]$Sdk = $env:ANDROID_HOME,
-  [string]$Version = '0.1.3'
+  [string]$Version = '0.2.0',
+  # 正式签名（可选；缺省用仓库内 debug 证书）。也可用环境变量 MED_ANDROID_KEYSTORE / MED_ANDROID_STORE_PASS / MED_ANDROID_KEY_ALIAS / MED_ANDROID_KEY_PASS
+  [string]$Keystore = $env:MED_ANDROID_KEYSTORE,
+  [string]$StorePass = $env:MED_ANDROID_STORE_PASS,
+  [string]$KeyAlias = $env:MED_ANDROID_KEY_ALIAS,
+  [string]$KeyPass = $env:MED_ANDROID_KEY_PASS
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -111,21 +116,33 @@ $aligned = Join-Path $work 'app-aligned.apk'
 & $zipalign -f 4 $baseApk $aligned
 if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 
-Write-Host '[6/6] 签名（缺省用仓库内 debug 证书）并校验'
+Write-Host '[6/6] 签名（缺省用仓库内 debug 证书；传 -Keystore 或 MED_ANDROID_KEYSTORE 用正式证书）并校验'
 $ksDir = Join-Path $here 'keystore'
-$ks = Join-Path $ksDir 'debug.keystore'
-$ksWork = Join-Path $work 'debug.keystore'
-if (Test-Path $ks) { Copy-Item $ks $ksWork } else {
-  New-Item -ItemType Directory -Force -Path $ksDir | Out-Null
-  & $keytool -genkeypair -keystore $ksWork -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=MED Cabin, OU=MED Cabin, O=MED Cabin, L=Nanjing, C=CN'
-  if ($LASTEXITCODE -ne 0) { throw 'keytool 失败' }
-  Copy-Item $ksWork $ks
+if ($Keystore) {
+  if (-not (Test-Path $Keystore)) { throw "找不到签名证书：$Keystore" }
+  if (-not $StorePass) { throw '使用正式证书时必须提供 -StorePass 或环境变量 MED_ANDROID_STORE_PASS' }
+  if (-not $KeyAlias) { $KeyAlias = 'medcabin' }
+  if (-not $KeyPass) { $KeyPass = $StorePass }
+  $ksWork = Join-Path $work 'release.keystore'
+  Copy-Item $Keystore $ksWork
+  $signArgs = @('--ks', $ksWork, '--ks-pass', ('pass:' + $StorePass), '--key-pass', ('pass:' + $KeyPass), '--ks-key-alias', $KeyAlias)
+  Write-Host ('使用正式签名证书（alias=' + $KeyAlias + '）')
+} else {
+  $ks = Join-Path $ksDir 'debug.keystore'
+  $ksWork = Join-Path $work 'debug.keystore'
+  if (Test-Path $ks) { Copy-Item $ks $ksWork } else {
+    New-Item -ItemType Directory -Force -Path $ksDir | Out-Null
+    & $keytool -genkeypair -keystore $ksWork -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=MED Cabin, OU=MED Cabin, O=MED Cabin, L=Nanjing, C=CN'
+    if ($LASTEXITCODE -ne 0) { throw 'keytool 失败' }
+    Copy-Item $ksWork $ks
+  }
+  $signArgs = @('--ks', $ksWork, '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--ks-key-alias', 'androiddebugkey')
 }
 $outDir = Join-Path $appRoot 'dist\android'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $outApk = Join-Path $outDir "med-cabin-android-v$Version.apk"
 if (Test-Path $outApk) { Remove-Item $outApk -Force }
-& $java -jar $apksignerJar sign --ks $ksWork --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out $outApk $aligned
+& $java -jar $apksignerJar sign @signArgs --out $outApk $aligned
 if ($LASTEXITCODE -ne 0) { throw 'apksigner sign 失败' }
 & $java -jar $apksignerJar verify --verbose --print-certs $outApk
 if ($LASTEXITCODE -ne 0) { throw 'apksigner verify 失败' }

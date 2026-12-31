@@ -43,6 +43,12 @@ const UTILS = [
 ];
 const DATA = ['cloud-kb.js', 'qbank.js', 'subjects.js', 'experiments.js', 'sop-templates.js'];
 
+// APP 端定制文件：这些模块在 APP 仓库里有小程序端没有的改动（v0.1.3：proxyToken 云端代理口令、
+// feedbackGuidance 纠正记忆注入、DEFAULT_SETTINGS.proxyToken 等）。重跑本脚本时不直接覆盖它们，
+// 只把「按小程序源码转换出的 ESM 版本」写到 scripts/port-candidates/ 供人工比对合并，避免丢改动。
+const APP_OWNED = ['llm.js', 'qa.js', 'store.js'];
+const CANDIDATES_DIR = path.join(APP_ROOT, 'scripts', 'port-candidates');
+
 function identFor(relPath, index) {
   const base = relPath.replace(/^\.+\//, '').replace(/\.js$/, '').replace(/[^A-Za-z0-9]+/g, '_');
   return `__mod${index}_${base}`;
@@ -104,9 +110,20 @@ function main() {
   portFflate();
 
   let count = 0;
+  const protectedFiles = [];
   for (const name of UTILS) {
     const src = fs.readFileSync(path.join(SRC_UTILS, name), 'utf8');
-    fs.writeFileSync(path.join(DEST_UTILS, name), toEsm(src, `utils/${name}`), 'utf8');
+    const out = toEsm(src, `utils/${name}`);
+    const dest = path.join(DEST_UTILS, name);
+    if (APP_OWNED.indexOf(name) >= 0) {
+      const current = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8').replace(/\r\n/g, '\n') : '';
+      if (current === out) continue;
+      fs.mkdirSync(CANDIDATES_DIR, { recursive: true });
+      fs.writeFileSync(path.join(CANDIDATES_DIR, name), out, 'utf8');
+      protectedFiles.push(name);
+      continue;
+    }
+    fs.writeFileSync(dest, out, 'utf8');
     count++;
   }
   for (const name of DATA) {
@@ -136,6 +153,10 @@ function main() {
   );
 
   console.log(`ported ${count} modules -> src/core (utils/data)`);
+  if (protectedFiles.length) {
+    console.log(`已跳过 ${protectedFiles.length} 个 APP 定制文件（未覆盖）：${protectedFiles.join(', ')}`);
+    console.log(`小程序端的对应版本已转换并写入 scripts/port-candidates/，如小程序端有需同步的修复请手动合并到 src/core/utils/ 后删除候选目录。`);
+  }
 }
 
 main();

@@ -94,7 +94,7 @@ import quiz from '../../core/utils/quiz.js';
 import llm from '../../core/utils/llm.js';
 import * as query from '../../services/query.js';
 
-const version = '0.1.3';
+const version = '0.2.0';
 const cloudBooks = ref(0);
 const cloudChunks = ref(0);
 const local = ref({ docs: 0, chunks: 0, qa: 0 });
