@@ -359,6 +359,33 @@ check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判�
   assert.equal(litSvc.canTranslate({ apiKey: '' }), false);
   assert.equal(litSvc.canTranslate({ apiKey: 'sk-x' }), true);
 });
+await checkAsync('literature 服务：中文关键词自动转英文检索式（避免 PubMed 忽略中文返回无关文献）', async () => {
+  const en = await litSvc.resolveSearchQuery('diabetes', {});
+  assert.equal(en.query, 'diabetes');
+  assert.equal(en.translated, false);
+  assert.equal(litSvc.queryNoteOf(en), '');
+  const cn = await litSvc.resolveSearchQuery('糖尿病', {});
+  assert.equal(cn.translated, true);
+  assert.equal(cn.via, 'dict');
+  assert.ok(cn.query.indexOf('diabetes') >= 0 && cn.query.indexOf('[Title/Abstract]') >= 0, cn.query);
+  assert.ok(litSvc.queryNoteOf(cn).includes('医学词典'), litSvc.queryNoteOf(cn));
+  const dka = await litSvc.resolveSearchQuery('糖尿病酮症酸中毒怎么治疗', {});
+  assert.ok(dka.query.indexOf('"diabetic ketoacidosis"[Title/Abstract]') >= 0, dka.query);
+  assert.ok(dka.query.indexOf('dka[Title/Abstract]') >= 0, dka.query);
+  assert.ok(dka.query.indexOf('diabetes mellitus') < 0 && dka.query.indexOf('diabetes[') < 0, dka.query);
+  const mixed = await litSvc.resolveSearchQuery('hypertension 高血压', {});
+  assert.equal(mixed.query, 'hypertension');
+  await assert.rejects(() => litSvc.resolveSearchQuery('酮症酸中毒', { apiKey: '' }), /不收录中文关键词/);
+  const llm = (await import('../src/core/utils/llm.js')).default;
+  const orig = llm.chat;
+  llm.chat = async () => ({ content: '```json\n{"terms":["diabetic ketoacidosis","ketoacidosis"]}\n```' });
+  try {
+    const ai = await litSvc.resolveSearchQuery('酮症酸中毒', { apiKey: 'sk-test' });
+    assert.equal(ai.via, 'ai');
+    assert.equal(ai.translated, true);
+    assert.ok(ai.query.indexOf('"diabetic ketoacidosis"[Title/Abstract]') >= 0 && ai.query.indexOf(' OR ') >= 0, ai.query);
+  } finally { llm.chat = orig; }
+});
 
 // ---------- 汇总 ----------
 console.log('\n==========================================');

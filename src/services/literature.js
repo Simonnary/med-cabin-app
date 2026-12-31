@@ -3,6 +3,7 @@
 //   → AI 解读 / 开放获取（OA）查询 / 加入个人知识库（OA PDF 转存 → OA 全文 → 题录摘要兜底）
 // 页面只负责展示，缓存读写、并发富化、保存流水线都在这里。
 import pubmed from '../core/utils/pubmed.js';
+import medicalTerms from '../core/utils/medical-terms.js';
 import literature from '../core/utils/literature.js';
 import journalRank from '../core/utils/journal-rank.js';
 import literatureOa from '../core/utils/literature-oa.js';
@@ -49,6 +50,7 @@ export function saveCache(snapshot) {
     setStorageSync(CACHE_KEY, {
       list: snapshot.list || [],
       keyword: String(snapshot.keyword || '').trim(),
+      queryNote: String(snapshot.queryNote || '').trim(),
       days: snapshot.days || 30,
       casFilter: snapshot.casFilter || 'all',
       ifMinFilter: snapshot.ifMinFilter || 'all',
@@ -91,21 +93,154 @@ export function timeStamp() {
   return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
 }
 
+// ---------- 关键词 → PubMed 英文检索式 ----------
+// PubMed 不收录中文（Title/Abstract 里的中文会被直接忽略），若把中文原样发过去，
+// 检索式只剩日期条件，会返回「近 N 天全部最新文献」——看起来就和输入的关键词完全无关。
+// 所以中文关键词必须先转成英文检索词：优先本地医学术语词典，其次用 AI 翻译，都没有则明确提示改用英文关键词。
+
+const CJK_RE = /[\u3400-\u9fff]/;
+
+export function hasCjk(text) {
+  return CJK_RE.test(String(text || ''));
+}
+
+function isAsciiTerm(t) {
+  return /^[a-z0-9][a-z0-9 .+\-]*$/i.test(t) && /[a-z]/i.test(t);
+}
+
+// 从本地医学术语词典（medical-terms TERM_GROUPS）里找中文关键词对应的英文词：
+// 取「中文别名在输入中命中最长」的那一组（如「糖尿病酮症酸中毒」优先于「糖尿病」）；
+// 有英文全称时保留全称 + 3~5 个字母的常用缩写（丢掉 mi/hf 这类 2 字母歧义缩写）。
+export function dictEnglishTerms(keyword) {
+  const kw = String(keyword || '').toLowerCase();
+  const groups = medicalTerms.TERM_GROUPS || [];
+  let best = null;
+  let bestLen = 0;
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i] || [];
+    let matchLen = 0;
+    for (let j = 0; j < g.length; j++) {
+      const t = String(g[j] || '').toLowerCase();
+      if (!CJK_RE.test(t) || t.length < 2) continue;
+      if (kw.indexOf(t) >= 0 && t.length > matchLen) matchLen = t.length;
+    }
+    if (matchLen > bestLen) { bestLen = matchLen; best = g; }
+  }
+  if (!best) return [];
+  const ascii = [];
+  for (let i = 0; i < best.length; i++) {
+    const t = String(best[i] || '').trim().toLowerCase();
+    if (!t || CJK_RE.test(t) || !isAsciiTerm(t) || ascii.indexOf(t) >= 0) continue;
+    ascii.push(t);
+  }
+  const phrases = ascii.filter((t) => /[ .+\-]/.test(t) && t.length >= 6);
+  const picked = phrases.slice();
+  for (let i = 0; i < ascii.length; i++) {
+    const t = ascii[i];
+    if (phrases.indexOf(t) >= 0) continue;
+    if (!phrases.length || t.length >= 3) picked.push(t);
+  }
+  return picked.slice(0, 3);
+}
+
+// 把英文检索词拼成 PubMed 检索式；单个纯单词不需要引号，多词短语用双引号精确匹配，多个词用 OR 括起来
+export function buildEnglishQuery(terms) {
+  const list = (terms || []).map((t) => String(t || '').trim()).filter(Boolean).slice(0, 3);
+  if (!list.length) return '';
+  function one(t) {
+    return /^[a-z0-9]+$/i.test(t) ? t + '[Title/Abstract]' : '"' + t + '"[Title/Abstract]';
+  }
+  if (list.length === 1) return one(list[0]);
+  return '(' + list.map(one).join(' OR ') + ')';
+}
+
+function parseTermsJson(content) {
+  let text = String(content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  let obj = null;
+  try {
+    obj = JSON.parse(text);
+  } catch (e) {
+    const s = text.indexOf('{');
+    const e2 = text.lastIndexOf('}');
+    if (s >= 0 && e2 > s) {
+      try { obj = JSON.parse(text.slice(s, e2 + 1)); } catch (e3) { obj = null; }
+    }
+  }
+  let arr = [];
+  if (Array.isArray(obj)) arr = obj;
+  else if (obj && Array.isArray(obj.terms)) arr = obj.terms;
+  else if (obj && Array.isArray(obj.keywords)) arr = obj.keywords;
+  const out = [];
+  arr.forEach((x) => {
+    const t = String(x || '').trim().toLowerCase();
+    if (t && !CJK_RE.test(t) && isAsciiTerm(t) && t.length <= 60 && out.indexOf(t) < 0) out.push(t);
+  });
+  return out.slice(0, 3);
+}
+
+export async function translateKeywordWithAi(keyword, settings) {
+  const res = await llm.chat({
+    settings: settings,
+    messages: [
+      { role: 'system', content: '你是严谨的医学文献检索助手，只把中文医学关键词翻译成英文 PubMed 检索词，不解释、不扩展无关内容。' },
+      { role: 'user', content: '请把下面的中文医学关键词翻译成 1～3 个英文 PubMed 检索词（优先最常用的英文全称，可附通用缩写）。只返回 JSON，格式：{"terms":["英文词1","英文词2"]}。\n关键词：' + keyword },
+    ],
+    maxTokens: 120,
+    temperature: 0,
+    timeout: 30000,
+    json: true,
+  });
+  return parseTermsJson(res && res.content);
+}
+
+// 把用户输入解析成真正发给 PubMed 的检索式。
+// 返回 { query, translated, via: ''|'dict'|'ai'|'ascii', display, terms }
+export async function resolveSearchQuery(keyword, settings) {
+  const kw = String(keyword || '').trim();
+  if (!kw) throw new Error('请输入关键词');
+  if (!hasCjk(kw)) return { query: kw, translated: false, via: '', display: kw, terms: [kw] };
+  // 中英混输（如「diabetes 糖尿病」）：直接取其中的英文部分
+  const asciiPart = kw.replace(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/[a-z]{2,}/i.test(asciiPart)) {
+    return { query: asciiPart, translated: false, via: 'ascii', display: asciiPart, terms: [asciiPart] };
+  }
+  const dictTerms = dictEnglishTerms(kw);
+  if (dictTerms.length) {
+    return { query: buildEnglishQuery(dictTerms), translated: true, via: 'dict', display: dictTerms.join(' / '), terms: dictTerms };
+  }
+  if (canTranslate(settings)) {
+    let aiTerms = [];
+    try { aiTerms = await translateKeywordWithAi(kw, settings); } catch (e) { aiTerms = []; }
+    if (aiTerms.length) {
+      return { query: buildEnglishQuery(aiTerms), translated: true, via: 'ai', display: aiTerms.join(' / '), terms: aiTerms };
+    }
+  }
+  throw new Error('PubMed 不收录中文关键词（直接检索会忽略中文，只按日期返回与关键词无关的文献）。请改用英文关键词（如 diabetes / diabetic ketoacidosis），或先在「我的 → 设置」配置 AI 模型后重试，让应用自动把中文关键词译成英文再检索');
+}
+
+export function queryNoteOf(resolved) {
+  if (!resolved || !resolved.translated) return '';
+  return '中文关键词已自动转为英文检索词：' + (resolved.display || '') + '（' + (resolved.via === 'ai' ? 'AI 翻译' : '医学词典') + '）';
+}
+
 // ---------- 检索 + 富化 ----------
 
-// 1) 拉 PubMed 近 N 天文献；命中的中文标题缓存直接带上
+// 1) 拉 PubMed 近 N 天文献；命中的中文标题缓存直接带上。
+// 返回 { list, query, translated, via, display, terms }：list 为文献数组，其余为实际使用的检索式信息。
 export async function searchPapers(options) {
   const o = options || {};
+  const resolved = await resolveSearchQuery(o.keyword, o.settings || store.getSettings());
   const raw = await pubmed.fetchRecent({
-    keyword: o.keyword,
+    keyword: resolved.query,
     days: o.days || 30,
     retMax: o.retMax || 10,
   });
   const zh = loadZhCache();
-  return (raw || []).map((p) => literature.hydratePaper(Object.assign({}, p, {
+  const list = (raw || []).map((p) => literature.hydratePaper(Object.assign({}, p, {
     titleZh: zh[String(p.pmid)] || '',
     metricsStatus: 'loading',
   })));
+  return Object.assign({}, resolved, { list: list });
 }
 
 export function canTranslate(settings) {

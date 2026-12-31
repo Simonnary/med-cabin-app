@@ -42,6 +42,9 @@
     <view class="meta-line" v-if="loaded && !loading">
       <text>{{ updatedAt ? '更新于 ' + updatedAt + ' · ' : '' }}数据来源 PubMed · {{ list.length }} 篇{{ filterActive ? ' · 显示 ' + displayList.length + ' 篇' : '' }}{{ aiEngine ? ' · AI: ' + aiEngine : '' }}</text>
     </view>
+    <view class="query-note" v-if="queryNote && loaded && !loading">
+      <text>{{ queryNote }}</text>
+    </view>
     <view class="auto-note" v-if="autoRefreshNote">
       <text>✓ {{ autoRefreshNote }}</text>
     </view>
@@ -186,6 +189,7 @@ const busyPmid = ref('');
 const aiEngine = ref('');
 const autoRefreshNote = ref('');
 const translateError = ref('');
+const queryNote = ref('');
 const metricsError = ref('');
 const metricsAvailable = ref(true);
 const busyOaPmid = ref('');
@@ -244,6 +248,7 @@ function persistCache() {
   lit.saveCache({
     list: list.value,
     keyword: keyword.value,
+    queryNote: queryNote.value,
     days: days.value,
     casFilter: casFilter.value,
     ifMinFilter: ifMinFilter.value,
@@ -334,8 +339,10 @@ async function runSearch(opts) {
   busyKbPmid.value = '';
 
   let fetched = [];
+  let searchRes = null;
   try {
-    fetched = await lit.searchPapers({ keyword: kw, days: days.value, retMax: 10 });
+    searchRes = await lit.searchPapers({ keyword: kw, days: days.value, retMax: 10, settings: store.getSettings() });
+    fetched = (searchRes && searchRes.list) || [];
   } catch (err) {
     if (mySeq !== seq) return;
     loading.value = false;
@@ -343,11 +350,12 @@ async function runSearch(opts) {
     list.value = [];
     enriching.value = false;
     if (isAuto) baseEmptyNote.value = '自动更新失败，请稍后重试';
-    else uni.showToast({ title: (err && err.message) || '搜索失败', icon: 'none', duration: 2500 });
+    else uni.showToast({ title: (err && err.message) || '搜索失败', icon: 'none', duration: 3200 });
     return;
   }
   if (mySeq !== seq) return;
 
+  queryNote.value = lit.queryNoteOf(searchRes);
   list.value = fetched;
   loading.value = false;
   loaded.value = true;
@@ -518,6 +526,7 @@ onLoad(async () => {
   if (!cache) return;
   lastSearchedKeyword = String(cache.keyword || '').trim();
   keyword.value = cache.keyword || '';
+  queryNote.value = cache.queryNote || '';
   days.value = cache.days || 30;
   casFilter.value = cache.casFilter || 'all';
   ifMinFilter.value = cache.ifMinFilter || 'all';
@@ -551,6 +560,7 @@ onShow(async () => {
 .filter-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4rpx; }
 .reset-btn { font-size: 24rpx; }
 .meta-line { font-size: 22rpx; color: #8a8f98; margin: 4rpx 6rpx 12rpx; }
+.query-note { font-size: 22rpx; color: #3f6b4a; background: #eff8f1; border-radius: 12rpx; padding: 10rpx 16rpx; margin: 0 6rpx 12rpx; line-height: 1.5; }
 .auto-note { font-size: 24rpx; color: #168a4e; margin: 0 6rpx 12rpx; }
 .ai-banner { border: 1rpx solid #ffe2b8; background: #fff7e8; }
 .ai-banner-title { font-size: 28rpx; font-weight: 600; color: #b26a00; }
