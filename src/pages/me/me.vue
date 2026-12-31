@@ -22,6 +22,22 @@
     </view>
 
     <view class="card menu-card">
+      <view class="menu-item" @click="goChat">
+        <text class="menu-icon">💬</text>
+        <view class="grow">
+          <view class="menu-title">AI 问答</view>
+          <view class="muted">云端教材 + 我的资料库问答，附原文页图</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu-item" @click="goQuiz">
+        <text class="menu-icon">📝</text>
+        <view class="grow">
+          <view class="menu-title">刷题小游戏</view>
+          <view class="muted">云端教材题库 / 医学题库 / 错题复习 / 我的收藏</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
       <view class="menu-item" @click="goSettings">
         <text class="menu-icon">⚙️</text>
         <view class="grow">
@@ -104,6 +120,8 @@ function refresh() {
 
 function goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }); }
 function goKb() { uni.switchTab({ url: '/pages/kb/kb' }); }
+function goChat() { globalThis.__medPendingScope = ''; uni.navigateTo({ url: '/pages/chat/chat' }); }
+function goQuiz() { uni.navigateTo({ url: '/pages/quiz/quiz' }); }
 
 function showAbout() {
   uni.showModal({

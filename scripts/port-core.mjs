@@ -39,8 +39,9 @@ const UTILS = [
   'cloud-import.js',
   'mindmap.js',
   'features.js',
+  'schedule.js',
 ];
-const DATA = ['cloud-kb.js', 'qbank.js', 'subjects.js'];
+const DATA = ['cloud-kb.js', 'qbank.js', 'subjects.js', 'experiments.js', 'sop-templates.js'];
 
 function identFor(relPath, index) {
   const base = relPath.replace(/^\.+\//, '').replace(/\.js$/, '').replace(/[^A-Za-z0-9]+/g, '_');

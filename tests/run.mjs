@@ -387,6 +387,68 @@ await checkAsync('literature 服务：中文关键词自动转英文检索式（
   } finally { llm.chat = orig; }
 });
 
+// ---------- 10. 实验模块（core/data/experiments、sop-templates、utils/schedule 移植） ----------
+group('实验（schedule / experiments / sop-templates）与底部四模块');
+const schedule = (await import('../src/core/utils/schedule.js')).default;
+const SOP = (await import('../src/core/data/sop-templates.js')).default;
+const expData = (await import('../src/core/data/experiments.js')).default;
+check('内置实验与流程模板已移植', () => {
+  assert.ok(expData.EXPERIMENTS.length >= 10, 'experiments=' + expData.EXPERIMENTS.length);
+  assert.ok(SOP.SOP_TEMPLATES.length >= 13, 'templates=' + SOP.SOP_TEMPLATES.length);
+  assert.equal(expData.CATEGORIES[0], '全部');
+  assert.ok(expData.getExperiment(expData.EXPERIMENTS[0].id));
+});
+check('insertFlow → 开始计时 → 完成自动下一步 → removeFlow', () => {
+  const day = '2026-12-31';
+  schedule.clearDay(day);
+  schedule.clearTimer();
+  const tpl = SOP.SOP_TEMPLATES[0];
+  const ins = schedule.insertFlow({ date: day, startAt: '09:00', flowId: tpl.id, flowTitle: tpl.title, steps: tpl.steps });
+  assert.equal(ins.ok, true);
+  assert.equal(ins.items.length, tpl.steps.length);
+  const items = schedule.listDayView(day);
+  assert.equal(items.length, tpl.steps.length);
+  assert.equal(items[0].status, 'pending');
+  const started = schedule.saveTimer({ date: day, itemId: items[0].id, flowKey: items[0].flowKey, stepIndex: 0, name: items[0].name, flowTitle: items[0].flowTitle, seconds: items[0].seconds, remainingSec: items[0].seconds, running: true, dueAt: Date.now() + items[0].seconds * 1000 });
+  assert.equal(started.ok, true);
+  schedule.updateItem(day, items[0].id, { status: 'running' });
+  const done = schedule.completeStep(day, items[0].id);
+  assert.equal(done.ok, true);
+  assert.ok(done.next, '应自动开始下一步计时');
+  assert.equal(schedule.getTimer().itemId, items[1].id);
+  const rm = schedule.removeFlow(day, items[0].flowKey);
+  assert.equal(rm.ok, true);
+  assert.equal(schedule.listDay(day).length, 0);
+  schedule.clearTimer();
+});
+check('自定义流程卡片保存 / 读取 / 删除', () => {
+  const r = schedule.saveCustomTemplate({ id: 'sop_test_custom', title: '测试卡片', category: '自定义', summary: 's', steps: [{ name: '一步', detail: '', minutes: 2 }] });
+  assert.equal(r.ok, true);
+  const found = schedule.getTemplate('sop_test_custom');
+  assert.ok(found && found.custom);
+  schedule.deleteCustomTemplate('sop_test_custom');
+  assert.equal(schedule.getTemplate('sop_test_custom'), null);
+});
+await checkAsync('底部 tabBar 为四模块（知识库/实验/文献速递/我的）且图标齐全', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const pages = JSON.parse(fs.readFileSync(path.join(root, 'pages.json'), 'utf8'));
+  const list = pages.tabBar.list;
+  assert.deepEqual(list.map((t) => t.text), ['知识库', '实验', '文献速递', '我的']);
+  assert.deepEqual(list.map((t) => t.pagePath), ['pages/kb/kb', 'pages/exp/exp', 'pages/lit/lit', 'pages/me/me']);
+  for (const t of list) {
+    assert.ok(fs.existsSync(path.join(root, t.iconPath)), '缺少图标 ' + t.iconPath);
+    assert.ok(fs.existsSync(path.join(root, t.selectedIconPath)), '缺少选中图标 ' + t.selectedIconPath);
+  }
+  // chat / quiz 变成普通页面，仍需在 pages 中注册
+  const paths = pages.pages.map((p) => p.path);
+  assert.ok(paths.includes('pages/chat/chat') && paths.includes('pages/quiz/quiz'));
+  assert.ok(paths.includes('pages/exp-detail/exp-detail') && paths.includes('pages/schedule-add/schedule-add'));
+  assert.equal(paths[0], 'pages/kb/kb');
+});
+
 // ---------- 汇总 ----------
 console.log('\n==========================================');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
