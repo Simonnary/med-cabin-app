@@ -2,15 +2,20 @@
 // - 游客模式：不登录，所有数据只在本机（本模块不做事）
 // - 正式账号（邮箱验证码）：登录后从 CloudBase PG 表 user_sync（RLS 仅本人可读写）拉取/合并/上传
 // 同步内容：资料元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置。
-// 不同步：API Key / 代理口令 / EasyScholar Key（永远只存本机）；资料原文件与页图缓存。
+// API 配置（AI 服务商/模型/API Key/代理口令/EasyScholar Key）单独走「同步密码」端到端加密：
+// 本机 AES-256-GCM 加密后以 api_creds 模块上传，云端只存密文；登录且本机已解锁时自动同步，无明文密钥出本机。
 import { getCloudConfig } from '../platform/cloud.js';
 import { setStorageChangeHook } from '../platform/storage.js';
 import store from '../core/utils/store.js';
+import journalRank from '../core/utils/journal-rank.js';
 import auth from '../platform/auth.js';
 import {
-  KEYS, SYNCED_KEYS, normalizeTombstones, localKeysOf, detectLocalDeletions,
-  normalizeRemoteRecords, mergeAll, deepEqual, sanitizeSettings,
+  KEYS, SYNCED_KEYS, CREDS_MODULE, normalizeTombstones, localKeysOf, detectLocalDeletions,
+  normalizeRemoteRecords, mergeAll, deepEqual, sanitizeSettings, generatePairCode,
+  collectSecrets, hasSecrets, hashSecrets, canonicalSecrets, isCredBlob, decideCredsAction,
+  settingsPatchFromSecrets,
 } from './sync-core.js';
+import { createKeyMaterial, encryptCreds, decryptCreds, decryptWithPassphrase } from './cred-crypto.js';
 
 const state = {
   loggedIn: false,
@@ -20,6 +25,7 @@ const state = {
   syncing: false,
   initialized: false,
   lastError: '',
+  creds: { status: 'off', error: '', updatedAt: 0 },
 };
 const listeners = new Set();
 let suppress = false;
@@ -27,6 +33,47 @@ let pushTimer = null;
 let syncPromise = null;
 let watchTimer = null;
 let lastSig = '';
+let forceCredsUpload = false;
+
+// API 加密同步的本机缓存（都不进入同步键、不参与触发上传）：
+// - 上次成功同步时的配置哈希 / 时间戳（按账号 UID 隔离）
+// - 派生密钥材料（由同步密码 PBKDF2 派生，登录后自动解密/加密不再要求输入密码）
+const CREDS_STATE_KEY = 'med_sync_creds_state_v1';
+const CREDS_KEY_KEY = 'med_sync_creds_key_v1';
+
+function readCredsState(uid) {
+  try {
+    const v = wx.getStorageSync(CREDS_STATE_KEY);
+    if (v && typeof v === 'object' && v.uid === uid && typeof v.hash === 'string') {
+      return { uid: v.uid, updatedAt: Number(v.updatedAt) || 0, hash: v.hash };
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+function writeCredsState(st) {
+  try {
+    if (st) wx.setStorageSync(CREDS_STATE_KEY, st);
+    else wx.removeStorageSync(CREDS_STATE_KEY);
+  } catch (e) { /* ignore */ }
+}
+
+function readCredKeyMaterial(uid) {
+  try {
+    const v = wx.getStorageSync(CREDS_KEY_KEY);
+    if (v && typeof v === 'object' && v.uid === uid
+      && typeof v.salt === 'string' && v.salt
+      && typeof v.key === 'string' && v.key
+      && Number(v.iter) >= 10000) {
+      return { uid: v.uid, salt: v.salt, iter: Number(v.iter), key: v.key };
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+function writeCredKeyMaterial(m) {
+  try { wx.setStorageSync(CREDS_KEY_KEY, m); } catch (e) { /* ignore */ }
+}
 
 // 本地同步数据轻量签名：用于检测本地写入并自动上传。
 // 说明：uni-app H5 编译后 core 层的 wx.*Storage 走 uni 自己的存储（不经过 platform/storage.js 的变更钩子），
@@ -57,6 +104,7 @@ function computeDataSignature() {
       j: Object.keys(journal).sort().map((k) => k + ':' + String(journal[k] || '').length).join(','),
       fb: feedback.length + '|' + (lastFb ? (lastFb.updatedAt || lastFb.createdAt || 0) : 0),
       st: [settings.provider, settings.model, settings.updatedAt || 0, JSON.stringify(settings.homeModules || {}), JSON.stringify(settings.moduleOrder || [])].join('|'),
+      sec: hashSecrets(collectSecrets(settings, journalRank.getCustomKey())),
     });
   } catch (e) {
     return '';
@@ -99,6 +147,11 @@ export function getState() {
     lastSyncAt: state.lastSyncAt,
     syncing: state.syncing,
     lastError: state.lastError,
+    creds: {
+      status: state.creds.status,
+      error: state.creds.error || '',
+      updatedAt: Number(state.creds.updatedAt) || 0,
+    },
   };
 }
 
@@ -203,8 +256,184 @@ export async function logout() {
   state.email = '';
   state.lastSyncAt = 0;
   state.lastError = '';
+  state.creds = { status: 'off', error: '', updatedAt: 0 };
+  forceCredsUpload = false;
   try { wx.removeStorageSync(KEYS.state); } catch (e) { /* ignore */ }
   notify();
+}
+
+// 本机保存/清除 API 配置后调用：已登录时尽快触发一次自动同步（API 配置以密文上传）
+export function requestPush() {
+  schedulePush();
+}
+
+// 生成一次性 6 位「小程序绑定码」：仅已登录账号可写自己的 sync_pair_codes 行（PG RLS 限制 user_id = auth.uid()）。
+// 10 分钟内有效、仅可使用一次；小程序端在资料库输入后由云函数 medSync 兑换为 openid ↔ uid 绑定。
+export async function createPairCode() {
+  if (!state.loggedIn || !state.uid) {
+    const s = await auth.getSessionState();
+    state.loggedIn = !!s.loggedIn;
+    state.uid = s.uid || '';
+    state.email = s.email || '';
+    notify();
+  }
+  if (!state.loggedIn || !state.uid) throw new Error('请先登录邮箱账号，再生成小程序绑定码');
+  const token = await auth.getAccessToken();
+  if (!token) throw new Error('登录状态已过期，请重新登录');
+  const cfg = getCloudConfig();
+  const base = cfg.gateway + '/v1/rdb/rest/sync_pair_codes';
+  // 先作废该账号此前未使用的旧码，保证同一时间只有一个有效绑定码
+  await restRequest('DELETE', base + '?user_id=eq.' + encodeURIComponent(state.uid), token);
+  let lastErr = null;
+  for (let i = 0; i < 4; i++) {
+    const pairCode = generatePairCode();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    try {
+      await restRequest('POST', base, token, {
+        code: pairCode,
+        user_id: state.uid,
+        email: state.email || '',
+        expires_at: expiresAt,
+      }, { Prefer: 'return=representation' });
+      return { code: pairCode, expiresAt: Date.parse(expiresAt) };
+    } catch (e) {
+      lastErr = e;
+      if (e && e.statusCode === 409) continue; // 6 位码碰撞，换一个重试
+      throw e;
+    }
+  }
+  throw lastErr || new Error('生成绑定码失败，请稍后重试');
+}
+
+// ---------- API 配置加密同步（同步密码端到端加密） ----------
+// 把解密得到的远端 API 配置写回本机设置与 EasyScholar Key（保留非敏感设置；完全采用远端快照含清空）
+function applyRemoteCreds(secrets, updatedAt) {
+  const sec = canonicalSecrets(secrets);
+  const cur = store.getSettings();
+  const patch = settingsPatchFromSecrets(sec, cur, updatedAt);
+  const next = Object.assign({}, cur, patch);
+  next.keys = Object.assign({}, patch.keys || {});
+  next.apiKey = patch.apiKey || '';
+  next.homeModules = Object.assign({}, cur.homeModules || {});
+  next.moduleOrder = Array.isArray(cur.moduleOrder) ? cur.moduleOrder.slice() : cur.moduleOrder;
+  next.updatedAt = Math.max(Number(cur.updatedAt) || 0, Number(updatedAt) || 0);
+  wx.setStorageSync(KEYS.settings, next);
+  try {
+    if (sec.easyScholarKey && journalRank.isValidSecretKey(sec.easyScholarKey)) {
+      journalRank.saveCustomKey(sec.easyScholarKey);
+    } else if (!sec.easyScholarKey && journalRank.getCustomKey()) {
+      journalRank.clearCustomKey();
+    }
+  } catch (e) { /* EasyScholar Key 应用失败不影响主配置 */ }
+}
+
+// 每次同步时调用：比较本机 API 配置与云端密文，决定无需处理 / 加密上传 / 解密应用 / 等用户设置或解锁
+async function reconcileCreds(uid, remoteBlob) {
+  const force = forceCredsUpload;
+  forceCredsUpload = false;
+  try {
+    const settings = store.getSettings();
+    const localSecrets = collectSecrets(settings, journalRank.getCustomKey());
+    const localHash = hashSecrets(localSecrets);
+    const credState = readCredsState(uid);
+    const mat = readCredKeyMaterial(uid);
+    const remote = remoteBlob && isCredBlob(remoteBlob) ? remoteBlob : null;
+    const matMatches = !!(mat && remote && mat.salt === remote.salt && Number(mat.iter) === Number(remote.iter));
+    const decision = decideCredsAction({
+      localSecrets: localSecrets,
+      credState: credState,
+      remoteBlob: remoteBlob,
+      hasMaterial: !!mat,
+      materialMatchesRemote: matMatches,
+      forceUpload: force,
+      baselineUpdatedAt: Number(settings.updatedAt) || 0,
+      now: Date.now(),
+    });
+    if (decision.action === 'upload') {
+      const blob = await encryptCreds(canonicalSecrets(localSecrets), mat, decision.localUpdatedAt || Date.now());
+      const nextState = { uid: uid, updatedAt: Number(blob.updatedAt) || Date.now(), hash: localHash };
+      return { upload: blob, credState: nextState, status: 'ready' };
+    }
+    if (decision.action === 'apply') {
+      let remoteSecrets;
+      try {
+        remoteSecrets = canonicalSecrets(await decryptCreds(remote, mat));
+      } catch (e) {
+        return { status: 'locked', error: '本机保存的同步密钥无法解密云端配置，请重新输入同步密码' };
+      }
+      const remoteHash = hashSecrets(remoteSecrets);
+      const remoteTs = Number(remote.updatedAt) || Date.now();
+      if (remoteHash === localHash) {
+        writeCredsState({ uid: uid, updatedAt: remoteTs, hash: localHash });
+        return { status: 'ready', updatedAt: remoteTs };
+      }
+      applyRemoteCreds(remoteSecrets, remoteTs);
+      const appliedHash = hashSecrets(collectSecrets(store.getSettings(), journalRank.getCustomKey()));
+      writeCredsState({ uid: uid, updatedAt: remoteTs, hash: appliedHash });
+      return { status: 'ready', applied: true, updatedAt: remoteTs };
+    }
+    return { status: decision.status || 'off', error: decision.error || '', updatedAt: decision.localUpdatedAt || 0 };
+  } catch (e) {
+    return { status: 'error', error: (e && e.message) || 'API 配置加密同步失败' };
+  }
+}
+
+async function ensureLoggedIn() {
+  if (!state.loggedIn || !state.uid) {
+    const s = await auth.getSessionState();
+    state.loggedIn = !!s.loggedIn;
+    state.uid = s.uid || '';
+    state.email = s.email || '';
+    notify();
+  }
+  if (!state.loggedIn || !state.uid) throw new Error('请先登录邮箱账号');
+}
+
+// 输入同步密码解锁云端已加密的 API 配置：解密成功才在本机记住派生密钥，随后自动拉取并应用
+export async function unlockCreds(passphrase) {
+  const pass = String(passphrase || '');
+  if (pass.length < 6) throw new Error('同步密码至少 6 位');
+  await ensureLoggedIn();
+  const token = await auth.getAccessToken();
+  if (!token) throw new Error('登录状态已过期，请重新登录');
+  const rows = await fetchRemoteRows(token, state.uid);
+  const remote = normalizeRemoteRecords(rows)[CREDS_MODULE];
+  if (!remote || !isCredBlob(remote)) throw new Error('云端没有加密 API 配置，请设置同步密码上传本机配置');
+  let unlocked;
+  try {
+    unlocked = await decryptWithPassphrase(remote, pass);
+  } catch (e) {
+    throw new Error((e && e.message) || '同步密码错误，请重试');
+  }
+  writeCredKeyMaterial({ uid: state.uid, salt: remote.salt, iter: Number(remote.iter), key: unlocked.material.key });
+  if (syncPromise) { try { await syncPromise; } catch (e) { /* ignore */ } }
+  await syncNow();
+  return getState();
+}
+
+// 设置 / 修改 / 重设同步密码：生成新密钥材料（新 salt），强制把本机当前 API 配置加密上传覆盖云端
+export async function setupCreds(passphrase, opts) {
+  const pass = String(passphrase || '');
+  const o = opts || {};
+  if (pass.length < 6) throw new Error('同步密码至少 6 位');
+  await ensureLoggedIn();
+  const localSecrets = collectSecrets(store.getSettings(), journalRank.getCustomKey());
+  if (!hasSecrets(localSecrets) && !o.allowEmpty) {
+    const token = await auth.getAccessToken();
+    if (token) {
+      const rows = await fetchRemoteRows(token, state.uid);
+      const remote = normalizeRemoteRecords(rows)[CREDS_MODULE];
+      if (remote && isCredBlob(remote)) {
+        throw new Error('本机尚未配置 API Key，重设同步密码会清空云端已保存的配置；请先在本机填写 API 配置后再试');
+      }
+    }
+  }
+  const mat = await createKeyMaterial(pass);
+  writeCredKeyMaterial({ uid: state.uid, salt: mat.salt, iter: mat.iter, key: mat.key });
+  if (syncPromise) { try { await syncPromise; } catch (e) { /* ignore */ } }
+  forceCredsUpload = true;
+  await syncNow();
+  return getState();
 }
 
 // ---------- 本地数据 / 云端模块读写 ----------
@@ -331,6 +560,17 @@ export function syncNow() {
       const token = await auth.getAccessToken();
       if (!token) throw new Error('登录状态已过期，请重新登录');
       const now = Date.now();
+      const rows = await fetchRemoteRows(token, state.uid);
+      const remoteRecords = normalizeRemoteRecords(rows);
+
+      // 先处理端到端加密的 API 配置：远端更新时先解密写回本机设置，再参与后面的合并与上传
+      const credOutcome = await reconcileCreds(state.uid, remoteRecords[CREDS_MODULE]);
+      state.creds = {
+        status: credOutcome.status || 'off',
+        error: credOutcome.error || '',
+        updatedAt: (credOutcome.credState && credOutcome.credState.updatedAt) || credOutcome.updatedAt || (state.creds.updatedAt || 0),
+      };
+
       const local = readLocalData();
       let lastKeys = null;
       try {
@@ -340,8 +580,6 @@ export function syncNow() {
       if (lastKeys) {
         local.tombstones = detectLocalDeletions(localKeysOf(local), lastKeys, local.tombstones, now);
       }
-      const rows = await fetchRemoteRows(token, state.uid);
-      const remoteRecords = normalizeRemoteRecords(rows);
       const result = mergeAll(local, remoteRecords, now);
       suppress = true;
       try { applyMerged(result); } finally { suppress = false; }
@@ -360,6 +598,19 @@ export function syncNow() {
       for (let i = 0; i < result.removedDocModules.length; i++) {
         await deleteModule(token, state.uid, result.removedDocModules[i]);
         removed.push(result.removedDocModules[i]);
+      }
+      // API 配置密文上传（只有配置有变化或用户主动设置/重设密码时才有 upload）
+      if (credOutcome.upload && !deepEqual(credOutcome.upload, remoteRecords[CREDS_MODULE])) {
+        await upsertModule(token, state.uid, CREDS_MODULE, credOutcome.upload);
+        pushed.push(CREDS_MODULE);
+        writeCredsState(credOutcome.credState);
+        state.creds = {
+          status: 'ready',
+          error: '',
+          updatedAt: Number(credOutcome.credState && credOutcome.credState.updatedAt) || now,
+        };
+      } else if (credOutcome.upload && credOutcome.credState) {
+        writeCredsState(credOutcome.credState);
       }
 
       state.lastSyncAt = now;
@@ -401,4 +652,8 @@ export default {
   loginWithCode,
   logout,
   syncNow,
+  requestPush,
+  createPairCode,
+  setupCreds,
+  unlockCreds,
 };

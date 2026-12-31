@@ -14,17 +14,23 @@
 param(
   [string]$Jdk = $env:JAVA_HOME,
   [string]$Sdk = $env:ANDROID_HOME,
-  [string]$Version = '0.3.2',
+  [string]$Version = '0.4.0',
   # 正式签名（可选；缺省用仓库内 debug 证书）。也可用环境变量 MED_ANDROID_KEYSTORE / MED_ANDROID_STORE_PASS / MED_ANDROID_KEY_ALIAS / MED_ANDROID_KEY_PASS
   [string]$Keystore = $env:MED_ANDROID_KEYSTORE,
   [string]$StorePass = $env:MED_ANDROID_STORE_PASS,
   [string]$KeyAlias = $env:MED_ANDROID_KEY_ALIAS,
-  [string]$KeyPass = $env:MED_ANDROID_KEY_PASS
+  [string]$KeyPass = $env:MED_ANDROID_KEY_PASS,
+  # 仓库里已有正式证书 release.jks 时，防止忘了传签名参数而打出 debug 包（debug 与正式签名不一致会让已安装用户必须卸载重装才能升级）
+  [switch]$AllowDebug
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appRoot = Split-Path -Parent $here
 $repoRoot = Split-Path -Parent $appRoot
+
+if (-not $Keystore -and -not $AllowDebug -and (Test-Path (Join-Path $here 'keystore\release.jks'))) {
+  throw '检测到正式签名证书 android\keystore\release.jks：请通过 -Keystore/-StorePass/-KeyAlias/-KeyPass 或 MED_ANDROID_* 环境变量使用正式证书构建（否则会打出 debug 包，已安装正式版的用户必须卸载才能升级）；仅测试用的 debug 包请显式加 -AllowDebug。'
+}
 
 # ---------- 1. 定位 JDK / Android SDK ----------
 if (-not $Jdk -or -not (Test-Path (Join-Path $Jdk 'bin\javac.exe'))) {

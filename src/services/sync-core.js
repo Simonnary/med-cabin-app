@@ -23,6 +23,142 @@ export const SYNCED_KEYS = [
 
 export const LIMITS = { qa: 60, wrong: 200, fav: 300, feedback: 200 };
 
+// 小程序绑定码字符集：去掉 0/O/1/I 等易混淆字符，6 位（约 1.8e9 种组合）
+export const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generatePairCode(rand) {
+  const f = typeof rand === 'function' ? rand : Math.random;
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    const r = Number(f());
+    const idx = Math.floor((isFinite(r) && r >= 0 ? r : 0) * PAIR_ALPHABET.length) % PAIR_ALPHABET.length;
+    out += PAIR_ALPHABET.charAt(idx);
+  }
+  return out;
+}
+
+// ---------- API 配置加密同步（api_creds 模块；云端只存 AES-GCM 密文，明文只在本机） ----------
+export const CREDS_MODULE = 'api_creds';
+export const CREDS_BLOB_MIN_ITER = 10000;
+
+// 云端 api_creds 模块的数据结构校验（密文字段与 KDF 参数）
+export function isCredBlob(b) {
+  return !!(b && typeof b === 'object'
+    && b.v === 1 && b.alg === 'AES-256-GCM' && b.kdf === 'PBKDF2-SHA256'
+    && Number(b.iter) >= CREDS_BLOB_MIN_ITER
+    && typeof b.salt === 'string' && b.salt
+    && typeof b.iv === 'string' && b.iv
+    && typeof b.ct === 'string' && b.ct);
+}
+
+// 规范化加密载荷（固定字段、keys 按字母序），保证哈希稳定且不含额外字段
+export function canonicalSecrets(sec) {
+  const s = sec && typeof sec === 'object' ? sec : {};
+  const cleanKeys = {};
+  const src = s.keys && typeof s.keys === 'object' && !Array.isArray(s.keys) ? s.keys : {};
+  Object.keys(src).sort().forEach((k) => {
+    const v = String(src[k] || '').trim();
+    if (k && v) cleanKeys[String(k).slice(0, 40)] = v.slice(0, 1000);
+  });
+  const provider = String(s.provider || '').trim().slice(0, 40);
+  let apiKey = String(s.apiKey || '').trim().slice(0, 1000);
+  if (!apiKey && provider && cleanKeys[provider]) apiKey = cleanKeys[provider];
+  if (apiKey && provider) cleanKeys[provider] = apiKey;
+  return {
+    provider: provider,
+    model: String(s.model || '').trim().slice(0, 200),
+    baseUrl: String(s.baseUrl || '').trim().slice(0, 500),
+    apiKey: apiKey,
+    keys: cleanKeys,
+    cloudProxy: !!s.cloudProxy,
+    proxyToken: String(s.proxyToken || '').trim().slice(0, 1000),
+    easyScholarKey: String(s.easyScholarKey || '').trim().slice(0, 200),
+  };
+}
+
+// 从本机设置 + EasyScholar Key 收集要加密同步的 API 配置（不含 homeModules/moduleOrder 等非敏感项）
+export function collectSecrets(settings, esKey) {
+  return canonicalSecrets(Object.assign({}, settings || {}, { easyScholarKey: esKey || '' }));
+}
+
+export function hasSecrets(sec) {
+  const c = canonicalSecrets(sec);
+  return !!(c.apiKey || c.proxyToken || c.easyScholarKey || Object.keys(c.keys).length);
+}
+
+// 稳定的 64 位（两个 32 位混合）哈希，用于判断本机 API 配置相对上次同步是否变化；不可逆
+export function hashSecrets(sec) {
+  const json = JSON.stringify(canonicalSecrets(sec));
+  let h1 = 0x811c9dc5;
+  let h2 = 5381;
+  for (let i = 0; i < json.length; i++) {
+    const c = json.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 = (Math.imul(h2, 33) + c) >>> 0;
+  }
+  return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+}
+
+// 解密得到的远端 API 配置 → 本机 settings 应写入的字段（完全采用远端快照，包含清空已删除的 Key）
+export function settingsPatchFromSecrets(secrets, baseSettings, updatedAt) {
+  const sec = canonicalSecrets(secrets);
+  const cur = baseSettings && typeof baseSettings === 'object' ? baseSettings : {};
+  const keys = Object.assign({}, sec.keys);
+  const provider = sec.provider || cur.provider || 'ark';
+  const apiKey = sec.apiKey || keys[provider] || '';
+  if (provider && apiKey) keys[provider] = apiKey;
+  return {
+    provider: provider,
+    model: sec.model || cur.model || '',
+    baseUrl: sec.baseUrl || '',
+    cloudProxy: !!sec.cloudProxy,
+    proxyToken: sec.proxyToken || '',
+    keys: keys,
+    apiKey: apiKey,
+    updatedAt: Number(updatedAt) || 0,
+  };
+}
+
+// 决定一次同步时 API 加密配置的动作（纯逻辑，加密/解密由调用方执行）
+// 返回 { action: 'none'|'upload'|'apply'|'setup'|'locked', status, localUpdatedAt, localChanged, hash, error? }
+export function decideCredsAction(input) {
+  const o = input || {};
+  const localSecrets = canonicalSecrets(o.localSecrets);
+  const hasLocal = hasSecrets(localSecrets);
+  const credState = o.credState && typeof o.credState === 'object' && typeof o.credState.hash === 'string' ? o.credState : null;
+  const remotePresent = !!o.remoteBlob;
+  const remote = isCredBlob(o.remoteBlob) ? o.remoteBlob : null;
+  const now = Number(o.now) || Date.now();
+  const hash = hashSecrets(localSecrets);
+  const localChanged = !credState || credState.hash !== hash;
+  // 有上次同步记录：哈希变了就是本次新改动（now）；首次（无记录）用本机设置最后修改时间，避免旧游客配置盖掉云端新配置
+  let localUpdatedAt = 0;
+  if (!localChanged) localUpdatedAt = Number(credState.updatedAt) || 0;
+  else if (credState) localUpdatedAt = now;
+  else if (hasLocal) localUpdatedAt = Number(o.baselineUpdatedAt) || 0;
+  const out = { localUpdatedAt: localUpdatedAt, localChanged: localChanged, hash: hash };
+  if (remotePresent && !remote) {
+    return Object.assign(out, { action: 'none', status: 'error', error: '云端 API 加密配置格式异常' });
+  }
+  if (!remote) {
+    if (!hasLocal && !(credState && localChanged)) return Object.assign(out, { action: 'none', status: 'off' });
+    if (o.forceUpload && o.hasMaterial) return Object.assign(out, { action: 'upload', status: 'ready' });
+    if (!o.hasMaterial) return Object.assign(out, { action: 'none', status: 'setup' });
+    return Object.assign(out, { action: 'upload', status: 'ready' });
+  }
+  if (o.forceUpload && o.hasMaterial) return Object.assign(out, { action: 'upload', status: 'ready' });
+  if (!o.hasMaterial || !o.materialMatchesRemote) return Object.assign(out, { action: 'none', status: 'locked' });
+  const remoteTs = Number(remote.updatedAt) || 0;
+  const stateTs = Number(credState && credState.updatedAt) || 0;
+  // 本机未改动、云端密文也还是上次同步过的版本 → 不用每次同步都解密
+  if (!localChanged && remoteTs <= stateTs) return Object.assign(out, { action: 'none', status: 'ready' });
+  if (localChanged && (hasLocal || credState) && localUpdatedAt > remoteTs) {
+    return Object.assign(out, { action: 'upload', status: 'ready' });
+  }
+  return Object.assign(out, { action: 'apply', status: 'ready' });
+}
+
 export function emptyTombstones() {
   return { docs: {}, wrong: {}, fav: {}, qaClearedAt: 0 };
 }
@@ -346,6 +482,17 @@ export default {
   KEYS,
   SYNCED_KEYS,
   LIMITS,
+  PAIR_ALPHABET,
+  generatePairCode,
+  CREDS_MODULE,
+  CREDS_BLOB_MIN_ITER,
+  isCredBlob,
+  canonicalSecrets,
+  collectSecrets,
+  hasSecrets,
+  hashSecrets,
+  settingsPatchFromSecrets,
+  decideCredsAction,
   emptyTombstones,
   normalizeTombstones,
   packChunks,

@@ -1,6 +1,7 @@
 // MED小屋 APP 核心逻辑回归测试（Node 离线运行，不访问网络）
 // 运行：npm test（node --experimental-default-type=module tests/run.mjs）
 import assert from 'node:assert/strict';
+import nodeFsTop from 'node:fs';
 
 // ---------- 1. 浏览器环境垫片（window / localStorage / uni）----------
 const kv = new Map();
@@ -813,6 +814,8 @@ await checkAsync('检查更新 / 下载 / SHA-256 校验 / 解压 全链路（�
 // ---------- 12. 账号云同步（sync-core 纯逻辑 + 本地墓碑/设置时间戳） ----------
 group('账号云同步（游客本地 / 邮箱账号三端同步）');
 const syncCore = (await import('../src/services/sync-core.js')).default;
+const credCrypto = (await import('../src/services/cred-crypto.js')).default;
+const syncService = (await import('../src/services/sync.js')).default;
 const authMod = (await import('../src/platform/auth.js')).default;
 
 check('isValidEmail 邮箱格式校验', () => {
@@ -851,6 +854,225 @@ check('packChunks / unpackChunks 中文片段压缩往返一致', () => {
   assert.deepEqual(syncCore.unpackChunks(packed), chunks);
   assert.deepEqual(syncCore.unpackChunks(null), []);
   assert.deepEqual(syncCore.unpackChunks({ gz: 1, b64: '!!!bad' }), []);
+});
+
+check('generatePairCode：6 位大写字母数字绑定码，排除 0/O/1/I 易混淆字符', () => {
+  assert.equal(syncCore.PAIR_ALPHABET, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+  assert.equal(syncCore.generatePairCode(() => 0), 'AAAAAA');
+  assert.equal(syncCore.generatePairCode(() => 0.999999), '999999');
+  for (let i = 0; i < 20; i++) {
+    const code = syncCore.generatePairCode();
+    assert.match(code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+  }
+  const settingsVue = nodeFsTop.readFileSync('src/pages/settings/settings.vue', 'utf8');
+  assert.ok(settingsVue.includes('绑定微信小程序') && settingsVue.includes('createPairCode') && settingsVue.includes('生成小程序绑定码'));
+});
+
+check('API 配置秘密字段收集 / 哈希 / 非敏感设置仍不含密钥', () => {
+  const s1 = syncCore.collectSecrets({
+    provider: 'zhipu', model: 'glm-4.7-flash', apiKey: 'sk-secret-AAA', baseUrl: 'https://x/v1',
+    keys: { ark: 'ark-secret-123', zhipu: '' }, cloudProxy: true, proxyToken: 'proxy-secret',
+    homeModules: { textbook: false }, moduleOrder: ['experiments'], updatedAt: 123,
+  }, 'es-secret-key-123');
+  assert.equal(s1.provider, 'zhipu');
+  assert.equal(s1.apiKey, 'sk-secret-AAA');
+  assert.equal(s1.keys.zhipu, 'sk-secret-AAA');
+  assert.equal(s1.keys.ark, 'ark-secret-123');
+  assert.equal(s1.proxyToken, 'proxy-secret');
+  assert.equal(s1.easyScholarKey, 'es-secret-key-123');
+  assert.equal(s1.homeModules, undefined);
+  assert.equal(s1.updatedAt, undefined);
+  assert.equal(syncCore.hasSecrets(s1), true);
+  assert.equal(syncCore.hasSecrets(syncCore.collectSecrets({ provider: 'ark', model: 'doubao-seed-evolving' }, '')), false);
+
+  const h1 = syncCore.hashSecrets(s1);
+  // 字段顺序 / 空值不影响哈希
+  const h1b = syncCore.hashSecrets({
+    easyScholarKey: 'es-secret-key-123', proxyToken: 'proxy-secret', cloudProxy: true,
+    keys: { zhipu: 'sk-secret-AAA', ark: 'ark-secret-123', deepseek: '' },
+    apiKey: 'sk-secret-AAA', baseUrl: 'https://x/v1', model: 'glm-4.7-flash', provider: 'zhipu',
+  });
+  assert.equal(h1, h1b);
+  const h2 = syncCore.hashSecrets(Object.assign({}, s1, { apiKey: 'sk-secret-BBB', keys: Object.assign({}, s1.keys, { zhipu: 'sk-secret-BBB' }) }));
+  assert.notEqual(h1, h2);
+  assert.ok(!h1.includes('sk-secret'));
+
+  // 普通设置同步模块仍然完全不含密钥字段
+  const clean = syncCore.sanitizeSettings(Object.assign({ updatedAt: 9 }, s1));
+  assert.equal(clean.apiKey, undefined);
+  assert.equal(clean.keys, undefined);
+  assert.equal(clean.proxyToken, undefined);
+  assert.equal(clean.easyScholarKey, undefined);
+  assert.equal(clean.cloudProxy, undefined);
+
+  // 远端快照 → 本机设置补丁（完全采用远端，包含清空与切换服务商）
+  const patch = syncCore.settingsPatchFromSecrets(
+    { provider: 'deepseek', model: 'deepseek-chat', apiKey: 'sk-D', keys: { deepseek: 'sk-D', ark: 'ark-old' }, cloudProxy: false, proxyToken: '', baseUrl: '' },
+    { provider: 'ark', model: 'doubao-seed-evolving', updatedAt: 100 },
+    2000
+  );
+  assert.equal(patch.provider, 'deepseek');
+  assert.equal(patch.model, 'deepseek-chat');
+  assert.equal(patch.apiKey, 'sk-D');
+  assert.deepEqual(patch.keys, { ark: 'ark-old', deepseek: 'sk-D' });
+  assert.equal(patch.cloudProxy, false);
+  assert.equal(patch.proxyToken, '');
+  assert.equal(patch.updatedAt, 2000);
+});
+
+check('decideCredsAction：首次设置 / 自动上传 / 自动应用 / 锁定 / 清空 / 重设', () => {
+  const localA = { provider: 'ark', model: 'doubao-seed-evolving', apiKey: 'sk-AAAA', keys: { ark: 'sk-AAAA' } };
+  const secA = syncCore.collectSecrets(localA, '');
+  const hashA = syncCore.hashSecrets(secA);
+  const blob = { v: 1, alg: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iter: 20000, salt: 'c2FsdA==', iv: 'aXY=', ct: 'Y3Q=', updatedAt: 1000 };
+  assert.equal(syncCore.isCredBlob(blob), true);
+  assert.equal(syncCore.isCredBlob(Object.assign({}, blob, { alg: 'none' })), false);
+  assert.equal(syncCore.isCredBlob(null), false);
+
+  // 本机无配置、云端也无 → 不处理
+  let d = syncCore.decideCredsAction({ localSecrets: {}, credState: null, remoteBlob: null, now: 5000 });
+  assert.equal(d.action, 'none'); assert.equal(d.status, 'off');
+
+  // 本机有配置、云端无、未设同步密码 → 提示设置同步密码
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: null, remoteBlob: null, now: 5000 });
+  assert.equal(d.action, 'none'); assert.equal(d.status, 'setup');
+
+  // 本机有配置、云端无、已有密钥材料 → 加密上传（时间戳取本机设置最后修改时间）
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: null, remoteBlob: null, hasMaterial: true, baselineUpdatedAt: 800, now: 5000 });
+  assert.equal(d.action, 'upload'); assert.equal(d.localUpdatedAt, 800);
+
+  // 云端有密文、本机无匹配密钥材料 → 需解锁
+  d = syncCore.decideCredsAction({ localSecrets: {}, credState: null, remoteBlob: blob, hasMaterial: false, now: 5000 });
+  assert.equal(d.action, 'none'); assert.equal(d.status, 'locked');
+  d = syncCore.decideCredsAction({ localSecrets: {}, credState: null, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: false, now: 5000 });
+  assert.equal(d.status, 'locked');
+
+  // 云端更新（本机与上次同步一致）→ 解密应用
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: { hash: hashA, updatedAt: 500 }, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, now: 5000 });
+  assert.equal(d.action, 'apply');
+  // 云端密文未变化（时间戳等于上次同步版本）→ 不重复解密
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: { hash: hashA, updatedAt: 1000 }, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, now: 5000 });
+  assert.equal(d.action, 'none'); assert.equal(d.status, 'ready');
+
+  // 本机新改动（哈希变化）→ 用当前时间上传覆盖云端
+  const secB = Object.assign({}, secA, { apiKey: 'sk-BBBB', keys: { ark: 'sk-BBBB' } });
+  d = syncCore.decideCredsAction({ localSecrets: secB, credState: { hash: hashA, updatedAt: 500 }, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, now: 5000 });
+  assert.equal(d.action, 'upload'); assert.equal(d.localUpdatedAt, 5000);
+
+  // 本机清空全部 API 配置（有上次同步记录）→ 上传空快照让其它设备也清空
+  d = syncCore.decideCredsAction({ localSecrets: {}, credState: { hash: hashA, updatedAt: 500 }, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, now: 6000 });
+  assert.equal(d.action, 'upload');
+
+  // 首次在新设备但本机有旧游客配置：设置时间戳早于云端 → 以云端为准；晚于云端 → 以本机为准
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: null, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, baselineUpdatedAt: 500, now: 5000 });
+  assert.equal(d.action, 'apply');
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: null, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, baselineUpdatedAt: 3000, now: 5000 });
+  assert.equal(d.action, 'upload'); assert.equal(d.localUpdatedAt, 3000);
+
+  // 主动设置/重设同步密码 → 强制上传（新 salt 重新加密覆盖）
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: { hash: hashA, updatedAt: 500 }, remoteBlob: blob, hasMaterial: true, materialMatchesRemote: true, forceUpload: true, now: 5000 });
+  assert.equal(d.action, 'upload');
+
+  // 云端模块格式异常 → 不覆盖远端，标记错误
+  d = syncCore.decideCredsAction({ localSecrets: secA, credState: null, remoteBlob: { bad: true }, hasMaterial: true, now: 5000 });
+  assert.equal(d.action, 'none'); assert.equal(d.status, 'error');
+});
+
+await checkAsync('cred-crypto：AES-256-GCM 加解密往返、密文不含明文、错误密码与篡改均失败', async () => {
+  const secret = { provider: 'ark', model: 'doubao-seed-evolving', apiKey: 'sk-plain-text-key-12345678', proxyToken: 'PROXY-TOKEN-SECRET', easyScholarKey: 'es-key-12345678', keys: { ark: 'sk-plain-text-key-12345678' } };
+  const mat = await credCrypto.createKeyMaterial('test-sync-pass-123', 20000);
+  assert.equal(mat.iter, 20000);
+  assert.ok(mat.salt && mat.key && mat.salt !== mat.key);
+  const blob = await credCrypto.encryptCreds(secret, mat, 1700000000000);
+  assert.equal(blob.v, 1);
+  assert.equal(blob.alg, 'AES-256-GCM');
+  assert.equal(blob.kdf, 'PBKDF2-SHA256');
+  assert.equal(blob.iter, 20000);
+  assert.equal(blob.updatedAt, 1700000000000);
+  assert.ok(blob.salt && blob.iv && blob.ct);
+  const blobStr = JSON.stringify(blob);
+  assert.ok(!blobStr.includes('sk-plain-text-key'), '密文不应包含明文 API Key');
+  assert.ok(!blobStr.includes('PROXY-TOKEN-SECRET'), '密文不应包含明文代理口令');
+  assert.ok(!blobStr.includes('es-key-12345678'), '密文不应包含 EasyScholar Key');
+
+  const out = await credCrypto.decryptCreds(blob, mat);
+  assert.deepEqual(out, secret);
+  assert.equal(syncCore.isCredBlob(blob), true);
+
+  // 同一密钥两次加密 IV 不同、密文不同
+  const blob2 = await credCrypto.encryptCreds(secret, mat, 1700000000000);
+  assert.notEqual(blob2.iv, blob.iv);
+  assert.notEqual(blob2.ct, blob.ct);
+  assert.deepEqual(await credCrypto.decryptCreds(blob2, mat), secret);
+
+  // 篡改密文 → 认证失败
+  const bad = Object.assign({}, blob, { ct: blob.ct.slice(0, -4) + (blob.ct.endsWith('AAAA') ? 'BBBB' : 'AAAA') });
+  let tamperFailed = false;
+  try { await credCrypto.decryptCreds(bad, mat); } catch (e) { tamperFailed = true; }
+  assert.equal(tamperFailed, true, '篡改密文应解密失败');
+
+  // 用同步密码从 blob 派生解锁（模拟另一台设备）：正确密码成功、错误密码失败
+  const unlocked = await credCrypto.decryptWithPassphrase(blob, 'test-sync-pass-123');
+  assert.deepEqual(unlocked.payload, secret);
+  assert.equal(unlocked.material.salt, blob.salt);
+  assert.equal(unlocked.material.iter, 20000);
+  assert.deepEqual(await credCrypto.decryptCreds(blob, unlocked.material), secret);
+  let wrongErr = null;
+  try { await credCrypto.decryptWithPassphrase(blob, 'wrong-password-456'); } catch (e) { wrongErr = e; }
+  assert.ok(wrongErr && /密码/.test(wrongErr.message), '错误密码应给出明确提示');
+
+  // 短密码拒绝
+  let shortErr = null;
+  try { await credCrypto.createKeyMaterial('12345', 20000); } catch (e) { shortErr = e; }
+  assert.ok(shortErr && /6 位/.test(shortErr.message));
+
+  // 同步服务已导出加密同步接口
+  assert.equal(typeof syncService.setupCreds, 'function');
+  assert.equal(typeof syncService.unlockCreds, 'function');
+  assert.equal(typeof syncService.requestPush, 'function');
+  const settingsVue = nodeFsTop.readFileSync('src/pages/settings/settings.vue', 'utf8');
+  assert.ok(settingsVue.includes('API 配置加密同步') && settingsVue.includes('setupCreds(') && settingsVue.includes('unlockCreds(') && settingsVue.includes('AES-256-GCM'));
+});
+
+await checkAsync('API 配置加密同步两设备流程：A 设置密码上传 → B 输入密码解锁恢复 → 修改后自动上传新版', async () => {
+  // A 设备：本机已有 API 配置，首次设置同步密码后加密上传
+  const secA = syncCore.collectSecrets({
+    provider: 'ark', model: 'doubao-seed-evolving', apiKey: 'sk-A-secret', keys: { ark: 'sk-A-secret' },
+    cloudProxy: false, proxyToken: '', baseUrl: '', homeModules: { textbook: true }, updatedAt: 1000,
+  }, 'esA12345678');
+  const matA = await credCrypto.createKeyMaterial('sync-pass-A', 20000);
+  const dA = syncCore.decideCredsAction({ localSecrets: secA, credState: null, remoteBlob: null, hasMaterial: true, forceUpload: true, baselineUpdatedAt: 1000, now: 2000 });
+  assert.equal(dA.action, 'upload');
+  const blobA = await credCrypto.encryptCreds(syncCore.canonicalSecrets(secA), matA, 2000);
+  const stateA = { hash: syncCore.hashSecrets(secA), updatedAt: blobA.updatedAt };
+  const dA2 = syncCore.decideCredsAction({ localSecrets: secA, credState: stateA, remoteBlob: blobA, hasMaterial: true, materialMatchesRemote: true, now: 3000 });
+  assert.equal(dA2.action, 'none'); assert.equal(dA2.status, 'ready');
+
+  // B 设备：新设备（本机无 API 配置）登录后锁定 → 输入同步密码解锁 → 远端较新，解密恢复
+  const dB0 = syncCore.decideCredsAction({ localSecrets: {}, credState: null, remoteBlob: blobA, hasMaterial: false, now: 4000 });
+  assert.equal(dB0.status, 'locked');
+  const unlocked = await credCrypto.decryptWithPassphrase(blobA, 'sync-pass-A');
+  assert.equal(unlocked.payload.apiKey, 'sk-A-secret');
+  const dB1 = syncCore.decideCredsAction({ localSecrets: {}, credState: null, remoteBlob: blobA, hasMaterial: true, materialMatchesRemote: true, now: 4100 });
+  assert.equal(dB1.action, 'apply');
+  const patchB = syncCore.settingsPatchFromSecrets(unlocked.payload, { provider: 'ark', model: 'doubao-seed-evolving', updatedAt: 0 }, blobA.updatedAt);
+  assert.equal(patchB.provider, 'ark');
+  assert.equal(patchB.apiKey, 'sk-A-secret');
+  assert.deepEqual(patchB.keys, { ark: 'sk-A-secret' });
+  const secB = syncCore.collectSecrets(patchB, unlocked.payload.easyScholarKey);
+  assert.equal(syncCore.hashSecrets(secB), stateA.hash);
+  const stateB = { hash: syncCore.hashSecrets(secB), updatedAt: blobA.updatedAt };
+  const dB2 = syncCore.decideCredsAction({ localSecrets: secB, credState: stateB, remoteBlob: blobA, hasMaterial: true, materialMatchesRemote: true, now: 5000 });
+  assert.equal(dB2.action, 'none'); assert.equal(dB2.status, 'ready');
+
+  // B 修改本机 API Key → 自动用同一同步密码加密上传新版本，A 下次同步可解密得到新 Key
+  const secB2 = Object.assign({}, secB, { apiKey: 'sk-B-new', keys: Object.assign({}, secB.keys, { ark: 'sk-B-new' }) });
+  const dB3 = syncCore.decideCredsAction({ localSecrets: secB2, credState: stateB, remoteBlob: blobA, hasMaterial: true, materialMatchesRemote: true, now: 6000 });
+  assert.equal(dB3.action, 'upload');
+  const blobB = await credCrypto.encryptCreds(syncCore.canonicalSecrets(secB2), unlocked.material, dB3.localUpdatedAt);
+  const fromB = await credCrypto.decryptWithPassphrase(blobB, 'sync-pass-A');
+  assert.equal(fromB.payload.apiKey, 'sk-B-new');
+  assert.deepEqual(fromB.payload.keys, { ark: 'sk-B-new' });
 });
 
 check('detectLocalDeletions：上次同步后有、现在没有的条目记为墓碑', () => {

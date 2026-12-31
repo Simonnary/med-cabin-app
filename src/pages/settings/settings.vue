@@ -4,7 +4,7 @@
     <view class="card">
       <view class="title">账号与同步</view>
       <template v-if="!authState.loggedIn">
-        <view class="sub">当前为游客模式：数据只保存在本机。登录后可在网页 / 电脑 / 安卓之间同步学习记录、刷题错题收藏、问答历史、资料库文字片段与设置（API Key 等密钥永不上云）。</view>
+        <view class="sub">当前为游客模式：数据只保存在本机。登录后可在网页 / 电脑 / 安卓之间同步学习记录、刷题错题收藏、问答历史、资料库文字片段与设置；API 配置可用同步密码端到端加密后跨设备同步（云端只存密文）。</view>
         <view class="field-label">邮箱</view>
         <input class="input" v-model="email" type="text" placeholder="name@example.com（首次登录自动注册）" :disabled="otpSending || loggingIn" />
         <view class="row btn-row">
@@ -26,7 +26,75 @@
           <view class="btn btn-primary" @click="syncNowManual">{{ syncing ? '同步中…' : '立即同步' }}</view>
           <view class="btn btn-ghost" @click="logoutAccount">退出登录</view>
         </view>
-        <view class="muted tip">同步内容：资料库元数据与文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置；退出后回到游客模式，本机数据保留。</view>
+        <view class="muted tip">同步内容：资料库元数据与文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置；API 配置设置同步密码后以密文同步（见下方）。退出后回到游客模式，本机数据保留。</view>
+
+        <view class="pair-box">
+          <view class="pair-title">绑定微信小程序</view>
+          <view class="muted tip">在微信小程序打开「我的 → 资料库 → 同步 → 绑定邮箱账号」，输入下方 6 位绑定码。绑定后，小程序个人资料库会与网页 / 电脑 / 安卓共用同一份资料元数据和文字片段（原文件仍只保存在上传设备 / 微信云端备份）。</view>
+          <view v-if="pairCode" class="pair-code-wrap">
+            <view class="pair-code">{{ pairCode }}</view>
+            <view class="muted tip">10 分钟内有效，仅可使用一次；重新生成后旧码立即失效。</view>
+          </view>
+          <view class="row btn-row">
+            <view class="btn btn-primary" @click="makePairCode">{{ pairing ? '生成中…' : (pairCode ? '重新生成绑定码' : '生成小程序绑定码') }}</view>
+            <view v-if="pairCode" class="btn btn-ghost" @click="copyPairCode">复制绑定码</view>
+          </view>
+          <view class="muted tip" v-if="pairMsg">{{ pairMsg }}</view>
+        </view>
+
+        <view class="cred-box">
+          <view class="cred-title">API 配置加密同步</view>
+          <view class="muted tip">登录后自动同步本机已有的 API 配置（AI 服务商 / 模型 / API Key / 云端代理口令 / EasyScholar Key）。上传前在本机用同步密码按 AES-256-GCM 加密，云端只保存密文，云端与开发者都看不到明文；换机或重装安卓 APP 后登录并输入一次同步密码即可自动恢复，无需重新配置。</view>
+          <template v-if="credState.status === 'ready'">
+            <view class="cred-ok">已开启 · {{ credState.updatedAt ? ('最近更新 ' + credTimeText) : '登录后自动同步' }}</view>
+            <template v-if="!credEditing">
+              <view class="row btn-row">
+                <view class="btn btn-ghost" @click="startEditCreds">修改同步密码</view>
+              </view>
+            </template>
+            <template v-else>
+              <view class="field-label">新的同步密码（至少 6 位）</view>
+              <input class="input" v-model="credPass" password placeholder="输入新的同步密码（请牢记）" />
+              <view class="row btn-row">
+                <view class="btn btn-primary" @click="changeCredsPass">{{ credBusy ? '处理中…' : '确认修改' }}</view>
+                <view class="btn btn-ghost" @click="cancelEditCreds">取消</view>
+              </view>
+            </template>
+          </template>
+          <template v-else-if="credState.status === 'setup'">
+            <view class="warn-tip">本机已配置 API，但还没有加密同步到云端。设置一个同步密码后会自动加密上传；其它设备登录并输入同一同步密码即可自动恢复。</view>
+            <view class="field-label">设置同步密码（至少 6 位）</view>
+            <input class="input" v-model="credPass" password placeholder="设置同步密码（请牢记，忘记无法解密）" />
+            <view class="row btn-row">
+              <view class="btn btn-primary" @click="setupCredsPass">{{ credBusy ? '加密上传中…' : '加密上传本机 API 配置' }}</view>
+            </view>
+          </template>
+          <template v-else-if="credState.status === 'locked'">
+            <template v-if="!credReset">
+              <view class="warn-tip">云端已有加密的 API 配置。输入同步密码解锁并恢复到本机（每台设备只需输入一次，之后登录会自动同步）。</view>
+              <view class="field-label">同步密码</view>
+              <input class="input" v-model="credPass" password placeholder="输入同步密码" />
+              <view class="row btn-row">
+                <view class="btn btn-primary" @click="unlockCredsPass">{{ credBusy ? '解锁中…' : '解锁并恢复 API 配置' }}</view>
+                <view class="btn btn-ghost" @click="forgotCredsPass">忘记密码？</view>
+              </view>
+            </template>
+            <template v-else>
+              <view class="warn-tip">重置将用本机当前 API 配置和新同步密码覆盖云端已保存的配置（若本机尚未配置 API Key，云端配置会被清空）。</view>
+              <view class="field-label">新的同步密码（至少 6 位）</view>
+              <input class="input" v-model="credPass" password placeholder="设置新的同步密码" />
+              <view class="row btn-row">
+                <view class="btn btn-primary" @click="resetCredsPass">{{ credBusy ? '重置中…' : '重置并覆盖云端配置' }}</view>
+                <view class="btn btn-ghost" @click="cancelResetCreds">取消</view>
+              </view>
+            </template>
+          </template>
+          <template v-else>
+            <view class="muted tip">{{ syncing ? '正在检查云端 API 加密配置…' : '本机尚未配置 API Key。填写并保存 API 配置后，这里会自动提示设置同步密码并加密上传。' }}</view>
+          </template>
+          <view class="muted tip" v-if="credState.status === 'error' && credState.error">加密同步状态：{{ credState.error }}</view>
+          <view class="muted tip" v-if="credMsg">{{ credMsg }}</view>
+        </view>
       </template>
       <view class="muted tip" v-if="authMsg">{{ authMsg }}</view>
     </view>
@@ -75,7 +143,7 @@
         <template v-if="cloudProxy">
           <view class="field-label">代理口令</view>
           <input class="input" v-model="proxyToken" password placeholder="粘贴公众号「小程序API」回复的代理口令" />
-          <view class="muted tip">开启云端代理时无需填写自己的 API Key；保存后点「测试连接」可验证口令与云端模型是否可用。口令仅保存在本机设置中，不随安装包分发。</view>
+          <view class="muted tip">开启云端代理时无需填写自己的 API Key；保存后点「测试连接」可验证口令与云端模型是否可用。口令不随安装包分发；开启「API 配置加密同步」后随配置以密文同步。</view>
         </template>
       </view>
 
@@ -243,6 +311,7 @@ function saveModel() {
   }
   try {
     store.saveSettings(payload);
+    sync.requestPush();
     uni.showToast({ title: '已保存', icon: 'success' });
   } catch (e) {
     uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' });
@@ -322,6 +391,7 @@ function saveEs() {
     journalRank.saveCustomKey(key);
     esKey.value = '';
     loadEs();
+    sync.requestPush();
     uni.showToast({ title: '已保存', icon: 'success' });
   } catch (e) {
     uni.showToast({ title: (e && e.message) || '保存失败', icon: 'none' });
@@ -356,6 +426,7 @@ function clearEs() {
       if (!res.confirm) return;
       journalRank.clearCustomKey();
       loadEs();
+      sync.requestPush();
       uni.showToast({ title: '已清除', icon: 'none' });
     },
   });
@@ -451,7 +522,24 @@ const codeSent = ref(false);
 const otpSending = ref(false);
 const loggingIn = ref(false);
 const authMsg = ref('');
+const pairing = ref(false);
+const pairCode = ref('');
+const pairMsg = ref('');
+const credState = ref({ status: 'off', error: '', updatedAt: 0 });
+const credPass = ref('');
+const credBusy = ref(false);
+const credEditing = ref(false);
+const credReset = ref(false);
+const credMsg = ref('');
+let lastCredStatus = 'off';
 let unsubscribeAuth = null;
+
+const credTimeText = computed(() => {
+  if (!credState.value.updatedAt) return '';
+  const d = new Date(credState.value.updatedAt);
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+});
 
 // 游客模式 + 智谱免费模型（且未填自己的 API Key）→ 默认走作者提供的云端免费通道
 const guestFreeActive = computed(() => {
@@ -487,6 +575,158 @@ function refreshAuth() {
   authState.value = { loggedIn: !!s.loggedIn, email: s.email || '', uid: s.uid || '' };
   lastSyncAt.value = s.lastSyncAt || 0;
   syncing.value = !!s.syncing;
+  const c = s.creds || { status: 'off', error: '', updatedAt: 0 };
+  credState.value = { status: c.status || 'off', error: c.error || '', updatedAt: Number(c.updatedAt) || 0 };
+  if (c.status !== lastCredStatus) {
+    lastCredStatus = c.status || 'off';
+    credReset.value = false;
+    credPass.value = '';
+    if (credState.value.status !== 'ready') credEditing.value = false;
+  }
+  if (!s.loggedIn) {
+    pairCode.value = '';
+    pairMsg.value = '';
+    credPass.value = '';
+    credEditing.value = false;
+    credReset.value = false;
+    credMsg.value = '';
+    credState.value = { status: 'off', error: '', updatedAt: 0 };
+    lastCredStatus = 'off';
+  }
+}
+
+async function makePairCode() {
+  if (pairing.value) return;
+  pairing.value = true;
+  pairMsg.value = '';
+  try {
+    const r = await sync.createPairCode();
+    pairCode.value = r.code;
+    pairMsg.value = '绑定码已生成：请在小程序资料库的同步菜单里输入，10 分钟内使用。';
+  } catch (e) {
+    pairMsg.value = '生成失败：' + ((e && e.message) || '请稍后重试');
+  } finally {
+    pairing.value = false;
+  }
+}
+
+function copyPairCode() {
+  if (!pairCode.value) return;
+  uni.setClipboardData({
+    data: pairCode.value,
+    success: () => uni.showToast({ title: '已复制绑定码', icon: 'none' }),
+  });
+}
+
+function startEditCreds() {
+  credEditing.value = true;
+  credPass.value = '';
+  credMsg.value = '';
+}
+
+function cancelEditCreds() {
+  credEditing.value = false;
+  credPass.value = '';
+  credMsg.value = '';
+}
+
+function cancelResetCreds() {
+  credReset.value = false;
+  credPass.value = '';
+  credMsg.value = '';
+}
+
+async function setupCredsPass() {
+  if (credBusy.value) return;
+  const pass = String(credPass.value || '');
+  if (pass.length < 6) { credMsg.value = '同步密码至少 6 位'; return; }
+  credBusy.value = true;
+  credMsg.value = '';
+  try {
+    await sync.setupCreds(pass);
+    credPass.value = '';
+    credMsg.value = '已设置同步密码并加密上传本机 API 配置；其它设备登录后输入同一同步密码即可自动恢复。';
+    refreshAuth();
+  } catch (e) {
+    credMsg.value = (e && e.message) || '设置失败，请重试';
+  } finally {
+    credBusy.value = false;
+  }
+}
+
+async function changeCredsPass() {
+  if (credBusy.value) return;
+  const pass = String(credPass.value || '');
+  if (pass.length < 6) { credMsg.value = '同步密码至少 6 位'; return; }
+  credBusy.value = true;
+  credMsg.value = '';
+  try {
+    await sync.setupCreds(pass);
+    credPass.value = '';
+    credEditing.value = false;
+    credMsg.value = '同步密码已修改，云端 API 配置已用新密码重新加密上传；其它设备需输入新同步密码解锁。';
+    refreshAuth();
+  } catch (e) {
+    credMsg.value = (e && e.message) || '修改失败，请重试';
+  } finally {
+    credBusy.value = false;
+  }
+}
+
+async function unlockCredsPass() {
+  if (credBusy.value) return;
+  const pass = String(credPass.value || '');
+  if (pass.length < 6) { credMsg.value = '请输入同步密码（至少 6 位）'; return; }
+  credBusy.value = true;
+  credMsg.value = '';
+  try {
+    await sync.unlockCreds(pass);
+    credPass.value = '';
+    credMsg.value = '已解锁，云端 API 配置已恢复到本机；之后登录会自动同步。';
+    loadFromSettings();
+    loadEs();
+    refreshAuth();
+  } catch (e) {
+    credMsg.value = (e && e.message) || '解锁失败，请重试';
+  } finally {
+    credBusy.value = false;
+  }
+}
+
+function forgotCredsPass() {
+  uni.showModal({
+    title: '重置云端同步密码',
+    content: '将用本机当前 API 配置和新同步密码覆盖云端已保存的配置；若本机未配置 API Key，云端已保存的配置会被清空。',
+    confirmText: '继续',
+    cancelText: '取消',
+    success: (res) => {
+      if (!res.confirm) return;
+      credPass.value = '';
+      credReset.value = true;
+      credMsg.value = '';
+    },
+  });
+}
+
+async function resetCredsPass() {
+  if (credBusy.value) return;
+  const pass = String(credPass.value || '');
+  if (pass.length < 6) { credMsg.value = '同步密码至少 6 位'; return; }
+  credBusy.value = true;
+  credMsg.value = '';
+  try {
+    await sync.setupCreds(pass, { allowEmpty: true });
+    credPass.value = '';
+    credReset.value = false;
+    credMsg.value = '已重置同步密码并覆盖云端配置；之后登录会自动同步。';
+    loadFromSettings();
+    loadEs();
+    refreshAuth();
+  } catch (e) {
+    credMsg.value = (e && e.message) || '重置失败，请重试';
+  } finally {
+    credBusy.value = false;
+  }
 }
 
 async function sendCode() {
@@ -517,12 +757,18 @@ async function verifyCode() {
     const r = await sync.loginWithCode(token);
     code.value = '';
     codeSent.value = false;
+    loadFromSettings();
+    loadEs();
     refreshAuth();
     if (r && r.syncError) {
       authMsg.value = '登录成功，但首次同步失败：' + r.syncError;
     } else {
       const c = r && r.summary && r.summary.counts;
-      authMsg.value = '登录成功' + (c ? ('，已同步：资料 ' + c.docs + ' 份、问答 ' + c.qa + ' 条、错题 ' + c.wrong + ' 道、收藏 ' + c.fav + ' 道') : '');
+      const cs = (sync.getState().creds || {}).status;
+      const credHint = cs === 'locked'
+        ? '；云端有加密的 API 配置，请在下方输入同步密码恢复'
+        : (cs === 'setup' ? '；本机已有 API 配置，可在下方设置同步密码加密同步到云端' : '');
+      authMsg.value = '登录成功' + (c ? ('，已同步：资料 ' + c.docs + ' 份、问答 ' + c.qa + ' 条、错题 ' + c.wrong + ' 道、收藏 ' + c.fav + ' 道') : '') + credHint;
     }
   } catch (e) {
     authMsg.value = (e && e.message) || '登录失败，请重试';
@@ -539,6 +785,8 @@ async function syncNowManual() {
   try {
     const r = await sync.syncNow();
     lastSyncAt.value = Date.now();
+    loadFromSettings();
+    loadEs();
     const n = r && r.pushed ? r.pushed.length : 0;
     authMsg.value = n ? ('同步完成（上传 ' + n + ' 项变更）') : '同步完成（云端与本机已是最新）';
   } catch (e) {
@@ -561,6 +809,8 @@ function logoutAccount() {
         await sync.logout();
         codeSent.value = false;
         code.value = '';
+        pairCode.value = '';
+        pairMsg.value = '';
         authMsg.value = '已退出登录（游客模式）';
       } catch (e) {
         authMsg.value = '退出失败，请重试';
@@ -606,6 +856,13 @@ onUnmounted(() => {
 .btn-row { margin-top: 22rpx; gap: 16rpx; }
 .code-line { background: #f5f6fa; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; color: #4b5563; word-break: break-all; }
 .key-area { min-height: 120rpx; font-size: 24rpx; }
+.pair-box { margin-top: 24rpx; padding: 20rpx 22rpx; border-radius: 16rpx; background: #f7f7ff; border: 1rpx solid #e4e4fb; }
+.pair-title { font-size: 28rpx; font-weight: 600; color: #333333; }
+.pair-code-wrap { margin-top: 14rpx; text-align: center; }
+.pair-code { font-size: 52rpx; font-weight: 800; letter-spacing: 12rpx; color: #4b4bc9; padding: 16rpx 0 8rpx; font-family: Consolas, Menlo, monospace; }
+.cred-box { margin-top: 24rpx; padding: 20rpx 22rpx; border-radius: 16rpx; background: #f2fbf8; border: 1rpx solid #c5eadf; }
+.cred-title { font-size: 28rpx; font-weight: 600; color: #0e6e5c; }
+.cred-ok { margin-top: 14rpx; font-size: 24rpx; font-weight: 600; color: #0e7c66; }
 .tip { margin-top: 14rpx; line-height: 1.6; }
 .warn-tip { margin-top: 16rpx; background: #fff7e8; color: #b26a00; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; }
 .upd-notes { margin-top: 12rpx; background: #f5f6fa; border-radius: 12rpx; padding: 14rpx 18rpx; font-size: 24rpx; color: #4b5563; line-height: 1.6; white-space: pre-wrap; max-height: 240rpx; overflow-y: auto; }
