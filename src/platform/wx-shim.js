@@ -137,12 +137,29 @@ export function installWxShim() {
 
   g.wx = wxShim;
 
-  if (typeof g.getApp !== 'function') {
-    const appStub = {
-      globalData: { cloudReady: true, cloudEnv: '' },
-      getSettings() { return store.getSettings(); },
-      refreshSettings() { return store.getSettings(); },
-    };
-    g.getApp = () => appStub;
-  }
+  // 核心模块（cloud-kb / journal-rank / literature-oa）会读 getApp().globalData.cloudReady 判断云端是否就绪。
+  // uni-app H5/App 自带的 getApp() 没有 globalData.cloudReady，这里统一补上，并挂上 getSettings/refreshSettings。
+  const fallbackApp = {
+    globalData: { cloudReady: true, cloudEnv: '' },
+    getSettings() { return store.getSettings(); },
+    refreshSettings() { return store.getSettings(); },
+  };
+  const origGetApp = typeof g.getApp === 'function' ? g.getApp : null;
+  g.getApp = function () {
+    let app = null;
+    if (origGetApp) {
+      try { app = origGetApp(); } catch (e) { app = null; }
+    }
+    if (!app) return fallbackApp;
+    try {
+      if (!app.globalData) app.globalData = {};
+      if (!app.globalData.cloudReady) app.globalData.cloudReady = true;
+      if (app.globalData.cloudEnv === undefined) app.globalData.cloudEnv = '';
+      if (typeof app.getSettings !== 'function') app.getSettings = () => store.getSettings();
+      if (typeof app.refreshSettings !== 'function') app.refreshSettings = () => store.getSettings();
+      return app;
+    } catch (e) {
+      return fallbackApp;
+    }
+  };
 }

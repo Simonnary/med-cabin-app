@@ -66,7 +66,11 @@ npm install
 npm run dev:h5
 
 # 构建 H5 静态站点 → dist/build/h5
+# （把 VITE_MED_CLOUDBASE_KEY=<Publishable Key> 写进 .env.production.local 后再构建，可让网页开箱连云端）
 npm run build:h5
+
+# 部署 H5 到 CloudBase 静态托管（网页版线上地址见下）
+npx --yes --package @cloudbase/cli@3.10.1 tcb hosting deploy ./dist/build/h5 -e med-cabin-d4ge2uvfy41e2e806 --verify
 
 # 构建 App 资源（产物 dist/build/app，由 HBuilderX / uni-app 原生打包）
 npm run build:app
@@ -82,6 +86,16 @@ npm test
 
 ---
 
+## 网页版（H5，已上线）
+
+- 线上地址：<https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/>
+- 托管：CloudBase 静态托管（bucket `ae69-static-med-cabin-d4ge2uvfy41e2e806-1584943889`），更新就是上面的 `npm run build:h5` + `tcb hosting deploy`。
+- 与 APP 同一套代码，6 个页面都在：问答 / 知识库 / 刷题 / 文献 / 我的 / 设置。
+- 网页端浏览器直连大模型要求服务商允许跨域：火山方舟 `ark.cn-beijing.volces.com`、DeepSeek `api.deepseek.com` 可直连；智谱 `open.bigmodel.cn` 当前无 CORS 响应头，网页端请选火山方舟或 DeepSeek（或在设置里填自定义代理地址）。
+- 更新部署后 CDN 有缓存，验证新版用 `?t=<时间戳>` 打开，首页引用的 `assets/index-<hash>.js` 与本地 `dist/build/h5` 一致即为最新。
+
+---
+
 ## 首次使用配置
 
 1. **AI 模型**（`我的 → 设置 → AI 模型设置`）
@@ -91,7 +105,9 @@ npm test
    - 环境 ID：`med-cabin-d4ge2uvfy41e2e806`
    - 网关：`https://med-cabin-d4ge2uvfy41e2e806.api.tcloudbasegateway.com`
    - 在此粘贴在 CloudBase 控制台创建的 **Publishable Key**（控制台 → 身份认证 → API Key 管理 → 创建 Publishable Key），保存后点「测试云端连接」。
-   - **当前状态**：该环境匿名调用云函数默认被 OPA 鉴权拒绝（403 `ACCESS_DENIED`），需在控制台配置访问策略，放通匿名调用 `medImport`（知识库检索 / 页图 / 预生成题库 / 期刊指标 / OA 查询）与 `medAi`（云端代理）后才能使用云端功能；未放通前问答会提示「云端访问密钥无效或已过期 / ACCESS_DENIED」。
+   - **默认已内置**：`npm run build:h5` 时如果存在不提交的 `.env.production.local`（内容 `VITE_MED_CLOUDBASE_KEY=<Publishable Key>`），构建产物会把该匿名只读密钥内联为默认值，网页开箱即可读云端教材 / 题库 / 页图，无需手动粘贴；设置页里手动填的 Key 优先。源码与仓库里不保存密钥。
+   - **云端匿名访问策略**：本环境是 PostgreSQL 版 CloudBase，匿名调用云函数默认被网关 OPA 策略拒绝（403 `ACCESS_DENIED`）。已在云端写入最小策略，源文件见 `deploy/cloudbase-policy.rego`：只放通匿名访问 `/v1/functions/medImport`（只读接口）与 `/v1/storages/object/…` 读共享页图，**不放通** `medAi` / `medReminders` 等。应用：`tcb gateway policy set -f deploy/cloudbase-policy.rego -e med-cabin-d4ge2uvfy41e2e806 --yes`；撤销：`tcb gateway policy reset -e med-cabin-d4ge2uvfy41e2e806 --yes`。
+   - **页图匿名只读 RLS**：`storage.objects` 新增策略 `pages_select_shared_anon`（`TO anon` 的 `SELECT`，仅限 `bucket_id='default' AND owner_id='' AND name LIKE 'pages/%' AND right(name,4)='.jpg'`），没有它匿名 GET 页图会 404。
 3. **期刊指标**（可选）：`设置 → 期刊指标（EasyScholar）` 填自己的 SecretKey；不填则使用云端共享密钥。
 
 ---
@@ -107,9 +123,10 @@ npm test
 ## 已知限制 / 后续待办
 
 - **App 原生文件选择**：`services/library.js` 的 `pickFile()` 目前在 H5 用 `uni.chooseFile`；App 原生端需接入 `plus.io` / 原生文件选择器（当前提示「当前端暂不支持选择文件」）。
-- **云端匿名鉴权**：待配置 CloudBase 访问策略或接入登录态（见上）。
+- **AI 问答需要用户自己的模型 Key**：网页 / APP 端知识库问答依赖「设置 → AI 模型设置」里填的服务商 Key（未填会弹「还没有配置 AI 模型」）；云端代理 `medAi` 未对匿名开放。
 - **`wx.cloud.extend.AI` 免 Key 通道**：App 不支持，设置页已提示。
-- **H5 生产部署**：需要反向代理或 CORS（见上）。
+- **历史记录 / 资料库仅本机**：未做跨设备同步。
+- **网页版匿名调用 `medImport`**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
 - **历史记录 / 资料库仅本机**：未做跨设备同步。
 - **iOS / Android 打包上架**：需 HBuilderX 云打包或本地离线打包；上架需主体资质（企业 / 备案），详见文档讨论。
 

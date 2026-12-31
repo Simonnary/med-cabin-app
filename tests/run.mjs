@@ -206,11 +206,19 @@ check('cloud.js 默认网关与密钥配置', () => {
   const cfg = cloud.getCloudConfig();
   assert.equal(cfg.envId, 'med-cabin-d4ge2uvfy41e2e806');
   assert.ok(cfg.gateway.includes('api.tcloudbasegateway.com'));
+  // 默认密钥由构建时环境变量 VITE_MED_CLOUDBASE_KEY 注入（仓库不存密钥）；设置里填的密钥优先
+  assert.equal(typeof cloud.DEFAULT_PUBLISHABLE_KEY, 'string');
+  assert.equal(cfg.apiKey, cloud.DEFAULT_PUBLISHABLE_KEY);
+  assert.equal(cloud.cloudConfigured(), !!cloud.DEFAULT_PUBLISHABLE_KEY);
   cloud.setCloudConfig({ apiKey: 'pk_test' });
+  assert.equal(cloud.getCloudConfig().apiKey, 'pk_test');
   assert.equal(cloud.cloudConfigured(), true);
   assert.equal(cloud.storageObjectUrl('pages/a/p1.jpg').endsWith('/v1/storages/object/default/pages/a/p1.jpg'), true);
-  assert.equal(cloud.fileIDToKey('cloud://env.bucket/default/pages/a/p1.jpg'), 'default/pages/a/p1.jpg');
+  // 小程序 fileID 里的 leading default/ 是桶名前缀，网关下载路径里桶名单独成段，需要去掉
+  assert.equal(cloud.fileIDToKey('cloud://env.bucket/default/pages/a/p1.jpg'), 'pages/a/p1.jpg');
+  assert.equal(cloud.fileIDToKey('cloud://env.bucket/pages/a/p1.jpg'), 'pages/a/p1.jpg');
   cloud.setCloudConfig({ apiKey: '' });
+  assert.equal(cloud.getCloudConfig().apiKey, cloud.DEFAULT_PUBLISHABLE_KEY);
 });
 
 // ---------- 6. 刷题 ----------

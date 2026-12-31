@@ -9,6 +9,11 @@ const CFG_KEY = 'med_app_cloud_v1';
 export const DEFAULT_ENV = 'med-cabin-d4ge2uvfy41e2e806';
 export const DEFAULT_GATEWAY = 'https://' + DEFAULT_ENV + '.api.tcloudbasegateway.com';
 export const DEFAULT_BUCKET = 'default';
+// 网页 / APP 端默认的云端接入密钥：CloudBase 的 Publishable Key（匿名角色 anon，设计上允许放进客户端）。
+// 构建时通过环境变量 VITE_MED_CLOUDBASE_KEY 注入（写入不提交的 .env.production.local），源码与仓库里不保存密钥；
+// 它只够调用网关白名单里的 medImport（只读接口）和读取共享页图，不是管理密钥；用户在「设置 → 云端接入」里填的密钥会覆盖它。
+const ENV_KEY = (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_MED_CLOUDBASE_KEY) ? String(import.meta.env.VITE_MED_CLOUDBASE_KEY).trim() : "";
+export const DEFAULT_PUBLISHABLE_KEY = ENV_KEY;
 
 export function getCloudConfig() {
   let saved = {};
@@ -19,7 +24,7 @@ export function getCloudConfig() {
   return {
     envId: saved.envId || DEFAULT_ENV,
     gateway: String(saved.gateway || '').trim() || ('https://' + (saved.envId || DEFAULT_ENV) + '.api.tcloudbasegateway.com'),
-    apiKey: String(saved.apiKey || '').trim(),
+    apiKey: String(saved.apiKey || '').trim() || DEFAULT_PUBLISHABLE_KEY,
   };
 }
 
@@ -96,10 +101,14 @@ export function callFunction(name, event, opts) {
 }
 
 // cloud://<env>.<bucket>/<key> -> <key>
+// 小程序端 fileID 常写成 cloud://<env>.<bucket>/default/pages/...（default 是桶名，同时出现在路径头部），
+// 而 HTTP 网关下载接口的路径是 /v1/storages/object/{bucket}/{key}，桶名已单独占一段，这里要把开头的 default/ 去掉。
 export function fileIDToKey(fileID) {
   const s = String(fileID || '');
   const m = /^cloud:\/\/[^/]+\/(.+)$/.exec(s);
-  return m ? m[1] : s.replace(/^\/+/, '');
+  let key = m ? m[1] : s.replace(/^\/+/, '');
+  if (key.indexOf(DEFAULT_BUCKET + '/') === 0) key = key.slice(DEFAULT_BUCKET.length + 1);
+  return key;
 }
 
 export function storageObjectUrl(key) {

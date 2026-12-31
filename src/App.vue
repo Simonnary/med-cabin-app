@@ -1,5 +1,12 @@
 <script>
 export default {
+  // 核心模块（cloud-kb / journal-rank / literature-oa）用 getApp().globalData.cloudReady 判断云端是否就绪；
+  // APP / H5 端没有微信云开发 SDK，但可以通过 CloudBase HTTP 网关访问，所以这里直接标记为已就绪。
+  globalData: {
+    cloudReady: true,
+    cloudEnv: '',
+    userInfo: null,
+  },
   onLaunch: function () {
     console.log('[MED小屋] App launch');
   },
