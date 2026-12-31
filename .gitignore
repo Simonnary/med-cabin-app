@@ -19,3 +19,10 @@ dist
 *.njsproj
 *.sln
 *.sw?
+
+# 桌面端 / 安卓端打包中间产物（由 desktop/pack.mjs、android/build.ps1 生成，不入库）
+desktop/web
+android/www
+android/build
+# 本地生成的 debug 签名证书（不入库；缺失时 android/build.ps1 会自动重新生成）
+android/keystore

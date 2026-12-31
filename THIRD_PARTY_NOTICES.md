@@ -17,8 +17,16 @@ MED小屋 APP（med-cabin-app）在实现中使用了以下第三方组件、开
 | `vite` | 5.2.8 | MIT | 构建工具 |
 | `rollup` | 4.14.3 | MIT | 打包器（vite 依赖） |
 | `@dcloudio/types` | ^3.4.8 | Apache-2.0 | 类型定义（开发期） |
+| `electron` | ^33.2.0（实际 33.4.11） | MIT | 桌面端（Windows）运行时壳，`desktop/`；打包后内嵌 Chromium（BSD-3-Clause 等）与 Node.js（MIT），其许可全文随包附带于 `LICENSE`、`LICENSES.chromium.html` |
 
 完整依赖树以其各自 `node_modules/*/package.json` 与 LICENSE 文件为准。
+
+### 安卓端说明
+
+- `android/` 是自己编写的 Android WebView 壳（`MainActivity.java`，仅使用 Android SDK 公开 API），不包含任何第三方 Java/Kotlin 库；构建脚本 `android/build.ps1` 调用的是 Android SDK build-tools（`aapt2`、`d8`、`zipalign`、`apksigner`，Apache-2.0）与 JDK（GPLv2+CE）。
+- APK 运行时使用 Android 系统自带的 WebView（Chromium）渲染界面，未把 WebView 内核打入安装包。
+- 安装包里的网页资源（`assets/www/`）即本项目 `src/` 的 H5 构建产物，依赖的 uni-app / Vue 等许可证见上表。
+
 
 ## 三、外部数据服务（不包含其代码）
 

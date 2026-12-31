@@ -1,0 +1,77 @@
+// 打包桌面端：把 dist/build/h5 复制到 desktop/web，再把 electron 的 dist 与 app 组装成可分发目录并 zip。
+// 用法（在 med-cabin-app 根目录先执行 npm run build:h5，再在 desktop 目录 npm install）：
+//   node desktop/pack.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const appRoot = path.resolve(here, '..');
+const h5 = path.join(appRoot, 'dist', 'build', 'h5');
+const web = path.join(here, 'web');
+const electronDist = path.join(here, 'node_modules', 'electron', 'dist');
+const outRoot = path.join(appRoot, 'dist', 'desktop');
+const outDir = path.join(outRoot, 'MED小屋-win-x64');
+const pkg = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
+
+// 注意：不用 fs.cpSync —— 本机 Node 22.23 在 Windows 上递归 cpSync 会 0xC0000409 崩溃，这里手写递归复制
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const a = path.join(src, e.name);
+    const b = path.join(dst, e.name);
+    if (e.isDirectory()) copyDir(a, b);
+    else fs.copyFileSync(a, b);
+  }
+}
+
+if (!fs.existsSync(path.join(h5, 'index.html'))) {
+  console.error('缺少 dist/build/h5，请先在项目根目录执行 npm run build:h5');
+  process.exit(1);
+}
+if (!fs.existsSync(electronDist)) {
+  console.error('缺少 electron，请先在 desktop 目录执行 npm install');
+  process.exit(1);
+}
+
+console.log('[1/4] 复制 H5 构建产物 → desktop/web');
+fs.rmSync(web, { recursive: true, force: true });
+copyDir(h5, web);
+
+console.log('[2/4] 复制 electron 运行时 → dist/desktop/MED小屋-win-x64');
+fs.rmSync(outDir, { recursive: true, force: true });
+fs.mkdirSync(outRoot, { recursive: true });
+copyDir(electronDist, outDir);
+fs.renameSync(path.join(outDir, 'electron.exe'), path.join(outDir, 'MED小屋.exe'));
+
+console.log('[3/4] 写入 resources/app（壳代码 + web 资源）');
+const appDir = path.join(outDir, 'resources', 'app');
+fs.mkdirSync(appDir, { recursive: true });
+const appPkg = { ...pkg };
+delete appPkg.devDependencies;
+delete appPkg.scripts;
+fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify(appPkg, null, 2), 'utf8');
+fs.copyFileSync(path.join(here, 'main.js'), path.join(appDir, 'main.js'));
+copyDir(web, path.join(appDir, 'web'));
+// 移除 Electron 自带的默认示例 app
+fs.rmSync(path.join(outDir, 'resources', 'default_app.asar'), { force: true });
+fs.writeFileSync(
+  path.join(outDir, '使用说明.txt'),
+  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」选择火山方舟或 DeepSeek 并填入自己的 API Key。\r\n刷题 / 知识库 / 文献速递无需 Key 即可使用。\r\n',
+  'utf8'
+);
+
+console.log('[4/4] 压缩 zip');
+const zipName = `med-cabin-desktop-win-x64-v${pkg.version}.zip`;
+const zipPath = path.join(outRoot, zipName);
+fs.rmSync(zipPath, { force: true });
+execFileSync(
+  'powershell.exe',
+  ['-NoProfile', '-Command', `Compress-Archive -Path "${outDir}\\*" -DestinationPath "${zipPath}" -CompressionLevel Optimal`],
+  { stdio: 'inherit' }
+);
+
+const mb = (n) => (n / 1024 / 1024).toFixed(1) + ' MB';
+console.log('OK 目录:', outDir);
+console.log('OK 压缩包:', zipPath, mb(fs.statSync(zipPath).size));

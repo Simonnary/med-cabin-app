@@ -1,9 +1,23 @@
 # MED小屋 APP（med-cabin-app）
 
 MED小屋的「完整 AI 版」客户端：**医学教材知识库问答 / 刷题小游戏 / 文献速递**。
-一套代码基于 **uni-app（Vue 3 + Vite）**，可构建为 **H5 网页**与 **Android / iOS App**，与 MED小屋微信小程序共用同一套 CloudBase 云函数与云端教材数据。
+一套代码基于 **uni-app（Vue 3 + Vite）**，当前提供三种形态：**H5 网页**、**Windows 桌面端（Electron 壳）**、**Android APK（WebView 壳）**，共用同一套 CloudBase 云函数与云端教材数据。
 
 > 背景：微信个人主体小程序不开放「深度合成 · AI 问答」类目，因此微信小程序走**无 AI 的 lite 版**（文献速递 + 个人知识库）；全部生成式 AI 能力（知识库问答、AI 标题翻译、图片识字、AI 出题兜底）放在本 APP 中实现。
+
+---
+
+## 下载安装（直接用，不用自己编译）
+
+GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载：<https://github.com/Simonnary/med-cabin-app/releases>
+
+| 版本 | 下载文件 | 怎么装 |
+| --- | --- | --- |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.1.0.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表 |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.1.0.apk`（约 270 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
+
+> 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 文献速递打开即用**；**AI 问答、标题翻译需要你自己的大模型 API Key**（`我的 → 设置 → AI 模型设置`，火山方舟或 DeepSeek 均可）。
 
 ---
 
@@ -41,6 +55,17 @@ med-cabin-app/
 │  │  └─ literature.js         # 文献检索、期刊指标、翻译、OA 查询、加入知识库
 │  └─ pages/                   # 6 个页面（chat / kb / quiz / lit / me / settings）
 ├─ scripts/port-core.mjs       # 从小程序端 miniprogram/utils + data 生成 src/core（CJS → ESM）
+├─ desktop/                    # Windows 桌面端（Electron 壳：本地 HTTP 服务托管 H5 + BrowserWindow）
+│  ├─ main.js                  # 主进程（单实例锁、外链走系统浏览器、MED_SELFTEST_OUT 自检模式）
+│  ├─ pack.mjs                 # 把 dist/build/h5 与 electron 运行时合成便携版目录并打 zip
+│  └─ package.json
+├─ android/                    # 安卓端（Android WebView 壳，不用 Gradle / Android Studio）
+│  ├─ AndroidManifest.xml      # package=com.medcabin.app，minSdk 24 / targetSdk 34
+│  ├─ src/com/medcabin/app/MainActivity.java   # WebView 拦截 https://localhost 从 assets/www 提供页面
+│  ├─ res/                     # 图标与 app_name=MED小屋
+│  ├─ tools/make_icon.py       # 用 Pillow 生成启动图标
+│  └─ build.ps1                # 一键构建 + 签名 + 校验 → dist/android/med-cabin-android-v<版本>.apk
+├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
 ├─ tests/run.mjs               # Node 离线回归测试（27 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
@@ -78,6 +103,32 @@ npm run build:app
 # 运行 Node 离线回归测试（27 项）
 npm test
 ```
+
+### 打包 Windows 桌面端（Electron）
+
+```powershell
+npm run build:h5                # 先生成 dist/build/h5
+cd desktop
+npm install                     # 国内网络：npm install --registry=https://registry.npmmirror.com
+                                # 若 Electron 二进制下载慢：$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
+npm run pack                    # → dist/desktop/med-cabin-desktop-win-x64-v0.1.0.zip
+npm start                       # 可选：不打包，直接起 Electron 看效果
+```
+
+- 桌面端**不是**用 `file://` 打开网页（CloudBase 网关会拒 `Origin: null`），而是 `main.js` 在 `127.0.0.1` 随机端口起一个本地 HTTP 服务托管 `web/`，再用 `BrowserWindow` 加载 `http://127.0.0.1:<port>/index.html` —— 所以网关的 CORS 预检能通过。
+- 目前只提供 Windows x64 打包脚本（`pack.mjs` 用 PowerShell 的 `Compress-Archive` 打 zip）；macOS / Linux 未打包，理论上把 `web/` 交给 `electron-builder` 即可。
+
+### 打包安卓端（Android WebView 壳，无需 Gradle）
+
+```powershell
+npm run build:h5                # 先生成 dist/build/h5
+pwsh -File android/build.ps1    # 可加 -Version 0.1.0
+```
+
+- 依赖（二选一）：设置 `JAVA_HOME`（JDK 17）与 `ANDROID_HOME`（含 `build-tools\34.0.0` 和任一 `platforms\android-3x`）；或把它们放到**仓库父目录**的 `.toolchain\jdk17\jdk-17.x\` 与 `.toolchain\android-sdk\`（脚本会自动找）。
+- 脚本流程：`aapt2 compile` → `aapt2 link` → `javac` → `d8` 生成 `classes.dex` → 用 .NET `ZipArchive` 把 `assets/www/`（H5 产物）与 `classes.dex` 打进 APK → `zipalign` → `apksigner sign`（缺省用 `android/keystore/debug.keystore`，不存在会自动用 keytool 生成，密码 `android`，**该证书不入库**）→ `apksigner verify` → `aapt2 dump badging`。
+- 两个 Windows 坑（脚本已绕过）：① `aapt2` 打不开带中文的路径 → 所有编译都在 `%TEMP%\medcabin-android-build`（纯英文）里做；② `aapt2 link -A` 在 Windows 上写出的 zip 条目名是 `assets\www\...`（反斜杠），Android 读不到 → assets 改由 `ZipArchive` 以正斜杠写入。
+- 安卓端通过 `WebViewClient.shouldInterceptRequest` 把 `https://localhost/*` 映射到 `assets/www/*`（系统 WebView 的 `file://` 同样有 Origin 问题，所以用 https 伪源）；支持返回键后退、文件选择器（`onShowFileChooser`）、站外链接跳系统浏览器。
 
 > 注意：
 > - `package.json` **不能**加 `"type": "module"`，否则 `vite.config.js` 加载 `@dcloudio/vite-plugin-uni` 会报 `uni is not a function`。
@@ -127,8 +178,10 @@ npm test
 - **`wx.cloud.extend.AI` 免 Key 通道**：App 不支持，设置页已提示。
 - **历史记录 / 资料库仅本机**：未做跨设备同步。
 - **网页版匿名调用 `medImport`**：为使网页免登录可用，网关 OPA 对匿名放通了 `medImport`（只读）与共享页图读取，意味着拿到网页地址的人也能查教材知识库 / 题库 / 期刊指标；如需收紧，执行 `tcb gateway policy reset` 撤销并改用登录态。
-- **历史记录 / 资料库仅本机**：未做跨设备同步。
-- **iOS / Android 打包上架**：需 HBuilderX 云打包或本地离线打包；上架需主体资质（企业 / 备案），详见文档讨论。
+- **桌面端 / 安卓端都是「壳 + 同一套 H5」**：界面与能力与网页版完全一致；桌面端只打包了 Windows x64 便携版（无安装器、无自动更新、未做代码签名，SmartScreen 会提示）；安卓端用的是 debug 证书签名的调试包（可安装，但不适合直接上架应用商店），**尚未在真机 / 模拟器上实测**（构建环境无 Android 设备，仅验证了 APK 结构、签名、资源与静态资源条目）。
+- **安卓端权限**：只申请了 `INTERNET` 与 `ACCESS_NETWORK_STATE`；不读本地存储、不申请相机 / 麦克风。
+- **iOS 未打包**：需要 macOS + Xcode（或 HBuilderX 云打包），且上架 App Store 需要 Apple 开发者账号（$99/年）与备案；当前只交付 Windows 桌面端 + Android APK + H5。
+- **上架应用商店的资质**：国内安卓商店上架一般需要企业主体、软件著作权、ICP 备案等，个人开发者可先用 GitHub Release 分发；当前版本未做隐私政策弹窗（上架前需补）。
 
 ---
 
