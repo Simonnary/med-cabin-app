@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.medcabin.app"
-    android:versionCode="405"
-    android:versionName="0.4.5">
+    android:versionCode="406"
+    android:versionName="0.4.6">
 
     <!-- minSdk 24 (Android 7.0)：WebView 的 ES Module 支持需要较新的内核 -->
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
