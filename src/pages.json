@@ -43,6 +43,12 @@
       }
     },
     {
+      "path": "pages/update/update",
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
+    },
+    {
       "path": "pages/exp-detail/exp-detail",
       "style": {
         "navigationBarTitleText": "MED小屋"

@@ -64,8 +64,16 @@
       <view class="menu-item" @click="goSettings">
         <text class="menu-icon">⚙️</text>
         <view class="grow">
-          <view class="menu-title">设置</view>
-          <view class="muted">AI 模型 · 期刊指标</view>
+          <view class="menu-title">API 设置</view>
+          <view class="muted">账号与同步 · AI 模型 · 期刊指标</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu-item" @click="goUpdate">
+        <text class="menu-icon">🔄</text>
+        <view class="grow">
+          <view class="menu-title">自动更新</view>
+          <view class="muted">桌面端 / 安卓端检查并安装新版本</view>
         </view>
         <text class="menu-arrow">›</text>
       </view>
@@ -174,6 +182,7 @@ function refresh() {
 }
 
 function goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }); }
+function goUpdate() { uni.navigateTo({ url: '/pages/update/update' }); }
 function goKb() { uni.switchTab({ url: '/pages/kb/kb' }); }
 function goChat() { globalThis.__medPendingScope = ''; uni.navigateTo({ url: '/pages/chat/chat' }); }
 function goQuiz() { uni.navigateTo({ url: '/pages/quiz/quiz' }); }
@@ -181,7 +190,7 @@ function goQuiz() { uni.navigateTo({ url: '/pages/quiz/quiz' }); }
 function showAbout() {
   uni.showModal({
     title: '关于 MED小屋',
-    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏在游客模式下只保存在本机，登录邮箱账号后会在网页 / 电脑 / 安卓之间同步（API 配置可在设置页设置同步密码后经 AES-256-GCM 端到端加密跨设备同步，云端只存密文）。AI 回答由你在「设置」中选择的大模型服务生成（自备 API Key 直连；游客模式选择智谱免费模型且 Key 留空时使用作者提供的云端免费通道），引用原文一律使用原文件对应页的直接截图或原文片段。',
+    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏在游客模式下只保存在本机，登录邮箱账号后会在网页 / 电脑 / 安卓之间同步（API 配置可在「API 设置」中设置同步密码后经 AES-256-GCM 端到端加密跨设备同步，云端只存密文）。AI 回答由你在「API 设置」中选择的大模型服务生成（自备 API Key 直连；游客模式选择智谱免费模型且 Key 留空时使用作者提供的云端免费通道），引用原文一律使用原文件对应页的直接截图或原文片段。',
     showCancel: false,
     confirmText: '知道了',
   });

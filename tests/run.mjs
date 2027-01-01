@@ -256,6 +256,20 @@ check('登录过期提示 / 邮箱预填 / 我的页账号与同步位置', () =
   const iAcct = meSrc.indexOf('账号与同步');
   const iChat = meSrc.indexOf('>AI 问答<');
   assert.ok(iStudy >= 0 && iAcct > iStudy && iChat > iAcct, '「账号与同步」应位于「学习记录」与「AI 问答」之间');
+  // 菜单顺序：AI 问答 → 刷题 → API 设置 → 自动更新 → 知识库；设置页不再包含自动更新，独立到 update 页
+  const iApi = meSrc.indexOf('>API 设置<');
+  const iUpdate = meSrc.indexOf('>自动更新<');
+  const iKb = meSrc.indexOf('>知识库<');
+  assert.ok(iApi >= 0 && iUpdate > iApi && iKb > iUpdate, '菜单应依次为 API 设置 → 自动更新 → 知识库');
+  assert.ok(meSrc.includes("goUpdate() { uni.navigateTo({ url: '/pages/update/update' })"));
+  const settingsVue2 = nodeFsTop.readFileSync('src/pages/settings/settings.vue', 'utf8');
+  assert.ok(!settingsVue2.includes('桌面端更新') && !settingsVue2.includes('安卓端更新') && !settingsVue2.includes('initDesktopUpdate') && !settingsVue2.includes('initAndroidUpdate'));
+  const updateVue = nodeFsTop.readFileSync('src/pages/update/update.vue', 'utf8');
+  assert.ok(updateVue.includes('桌面端更新') && updateVue.includes('checkDesktopUpdate') && updateVue.includes('installDesktopUpdate'));
+  assert.ok(updateVue.includes('安卓端更新') && updateVue.includes('checkAndroidUpdate') && updateVue.includes('installAndroidUpdate') && updateVue.includes('downloadAndInstall'));
+  assert.ok(updateVue.includes('网页版自动保持最新'));
+  const pagesJson = nodeFsTop.readFileSync('src/pages.json', 'utf8');
+  assert.ok(pagesJson.includes('"pages/update/update"'));
 });
 check('features 为完整 AI 版（full）', () => {
   assert.equal(features.MODE, 'full');
@@ -1647,8 +1661,10 @@ await checkAsync('android-update：版本比较 / 清单规范化 / 应用内更
   const path = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const settingsSrc = fs.readFileSync(path.join(appRoot, 'src/pages/settings/settings.vue'), 'utf8');
-  assert.ok(settingsSrc.includes('安卓端更新') && settingsSrc.includes('checkAndroidUpdate') && settingsSrc.includes('installAndroidUpdate') && settingsSrc.includes('downloadAndInstall'));
+  const updatePageSrc = fs.readFileSync(path.join(appRoot, 'src/pages/update/update.vue'), 'utf8');
+  assert.ok(updatePageSrc.includes('安卓端更新') && updatePageSrc.includes('checkAndroidUpdate') && updatePageSrc.includes('installAndroidUpdate') && updatePageSrc.includes('downloadAndInstall'));
+  const settingsPageSrc = fs.readFileSync(path.join(appRoot, 'src/pages/settings/settings.vue'), 'utf8');
+  assert.ok(!settingsPageSrc.includes('安卓端更新') && !settingsPageSrc.includes('桌面端更新'));
   const mainJava = fs.readFileSync(path.join(appRoot, 'android/src/com/medcabin/app/MainActivity.java'), 'utf8');
   assert.ok(mainJava.includes('new UpdateBridge(this, webView), "medAndroidUpdate"'));
   const bridgeJava = fs.readFileSync(path.join(appRoot, 'android/src/com/medcabin/app/UpdateBridge.java'), 'utf8');
