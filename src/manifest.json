@@ -2,8 +2,8 @@
     "name" : "MED小屋",
     "appid" : "",
     "description" : "MED小屋 APP：医学教材知识库问答 / 刷题小游戏 / 文献速递 / 实验",
-    "versionName" : "0.4.3",
-    "versionCode" : "403",
+    "versionName" : "0.4.4",
+    "versionCode" : "404",
     "transformPx" : false,
     /* 5+App特有相关 */
     "app-plus" : {

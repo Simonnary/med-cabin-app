@@ -53,6 +53,13 @@ function normalizeVersion(v) {
 
 function isHttpUrl(u) { return /^https?:\/\//i.test(String(u || '')); }
 
+// CloudBase 静态托管清单默认 Cache-Control: max-age=300，WebView 会缓存旧版本 5 分钟；加时间戳强制取最新清单
+export function withCacheBust(url) {
+  const s = String(url || '');
+  if (!/tcloudbaseapp\.com/i.test(s)) return s;
+  return s + (s.indexOf('?') >= 0 ? '&' : '?') + '_t=' + Date.now();
+}
+
 // 统一两种更新来源：
 // ① CloudBase latest.json：{ version, androidUrl?, androidMirrorUrl?, androidSha256?, androidSize?, notes? }
 // ② GitHub Releases API：{ tag_name, assets:[{ name, browser_download_url, size, digest? }], body, html_url }
@@ -135,7 +142,7 @@ export async function checkForUpdate(opts) {
   let lastErr = null;
   for (let i = 0; i < manifestUrls.length; i++) {
     try {
-      const raw = await requestJson(manifestUrls[i], o.timeoutMs || 12000);
+      const raw = await requestJson(withCacheBust(manifestUrls[i]), o.timeoutMs || 12000);
       const m = normalizeManifest(raw);
       return {
         ok: true,
@@ -201,6 +208,7 @@ export default {
   parseVersion,
   compareVersions,
   normalizeManifest,
+  withCacheBust,
   checkForUpdate,
   downloadAndInstall,
 };

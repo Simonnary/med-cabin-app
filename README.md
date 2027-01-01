@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.4.3.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起，v0.3.1 起设置页有「自动更新」开关） |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.4.3.apk`（约 590 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.4.4.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起，v0.3.1 起设置页有「自动更新」开关） |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.4.4.apk`（约 590 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
+
+**v0.4.4 更新（安卓更新清单防缓存）**：安卓真机验证发现 CloudBase 清单带 `Cache-Control: max-age=300`，安卓 WebView 会缓存旧清单 5 分钟，导致刚发布新版本时「检查更新」可能短时间查不到；现对 CloudBase 更新清单请求附加 `_t` 时间戳强制取最新（GitHub API 不受影响）。其余功能同 v0.4.3（安卓应用内更新 + 多端自动拉取）。
 
 **v0.4.3 更新（安卓端应用内更新）**：安卓 APP 设置页新增「安卓端更新」卡片——应用内检查新版本（CloudBase 镜像优先、GitHub Release 兜底）、后台下载 APK 并校验文件大小与 SHA-256、校验通过后调起系统安装器覆盖安装（同一正式签名可直接升级，无需卸载）；Android 8+ 首次使用会引导在系统设置中允许「安装未知应用」。更新清单 `updates/desktop/latest.json` 新增 `androidUrl` / `androidMirrorUrl` / `androidSha256` / `androidSize` 字段；APK 同步上传 CloudBase `updates/android/` 国内镜像。
 

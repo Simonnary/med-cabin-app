@@ -1332,22 +1332,27 @@ await checkAsync('android-update：版本比较 / 清单规范化 / 应用内更
   assert.throws(() => au.compareVersions('bad', '0.4.2'), /版本号/);
 
   const orig = uni.request;
+  let seenUrl = '';
   uni.request = (opts) => {
+    seenUrl = opts.url;
     opts.success({
       statusCode: 200,
       data: { version: '0.4.3', androidUrl: 'https://cdn/a.apk', androidMirrorUrl: 'https://gh/a.apk', androidSha256: 'a'.repeat(64), androidSize: 1234, notes: '更新说明' },
     });
   };
   try {
-    const r = await au.checkForUpdate({ currentVersion: '0.4.2' });
+    const r = await au.checkForUpdate({ currentUrl: '', currentVersion: '0.4.2' });
     assert.equal(r.available, true);
     assert.equal(r.latest, '0.4.3');
     assert.equal(r.urls[0], 'https://cdn/a.apk');
     assert.equal(r.urls[1], 'https://gh/a.apk');
     assert.equal(r.sha256, 'a'.repeat(64));
     assert.equal(r.size, 1234);
+    assert.ok(seenUrl.includes('tcloudbaseapp.com') && /[?&]_t=\d+/.test(seenUrl), 'CloudBase 清单请求应带防缓存时间戳');
     const r2 = await au.checkForUpdate({ currentVersion: '0.4.3' });
     assert.equal(r2.available, false);
+    assert.ok(au.withCacheBust('https://x.tcloudbaseapp.com/a.json').includes('_t='));
+    assert.equal(au.withCacheBust('https://api.github.com/x'), 'https://api.github.com/x');
   } finally {
     uni.request = orig;
   }
