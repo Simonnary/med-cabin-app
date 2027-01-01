@@ -121,6 +121,8 @@ import { onShow } from '@dcloudio/uni-app';
 import quiz from '../../core/utils/quiz.js';
 import store from '../../core/utils/store.js';
 import cloudKb from '../../core/utils/cloud-kb.js';
+import studyActivity from '../../core/utils/study-activity.js';
+import sync from '../../services/sync.js';
 import { urlOf } from '../../platform/fs.js';
 
 const letters = ['A', 'B', 'C', 'D', 'E'];
@@ -237,6 +239,8 @@ function judge(chosen) {
   const q = question.value;
   if (!q || revealed.value) return;
   const isCorrect = chosen === q.answerIndex;
+  try { studyActivity.record('quiz', { correct: isCorrect }); } catch (e) { /* ignore */ }
+  try { sync.requestPush(); } catch (e) { /* ignore */ }
   streak.value = isCorrect ? streak.value + 1 : 0;
   bestStreak.value = Math.max(bestStreak.value, streak.value);
   if (isCorrect) correctCount.value += 1;
@@ -336,6 +340,8 @@ function finishRound() {
   actualTotal.value = answered;
   durationSec.value = Math.round((Date.now() - (startTime || Date.now())) / 1000);
   stats.value = quiz.recordRound({ correct: correctCount.value, total: answered, bestStreakInRound: bestStreak.value, durationSec: durationSec.value });
+  try { studyActivity.record('quizRound'); } catch (e) { /* ignore */ }
+  try { sync.requestPush(); } catch (e) { /* ignore */ }
   percent.value = Math.round(correctCount.value * 100 / answered);
   wrongList.value = quiz.getWrong().slice(0, 5);
   wrongCount.value = quiz.getWrong().length;

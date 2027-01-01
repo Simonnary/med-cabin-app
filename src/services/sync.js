@@ -1,7 +1,7 @@
 // 账号云同步服务（网页 / 桌面 / 安卓三端通用）
 // - 游客模式：不登录，所有数据只在本机（本模块不做事）
 // - 正式账号（邮箱验证码）：登录后从 CloudBase PG 表 user_sync（RLS 仅本人可读写）拉取/合并/上传
-// 同步内容：资料元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置、实验日程（自建流程卡片/每日日程步骤/日程设置）。
+// 同步内容：资料元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置、实验日程（自建流程卡片/每日日程步骤/日程设置）、学习记录（study_progress：要点收藏/掌握、间隔复习、病例/技能成绩、学习活动与考试目标）。
 // API 配置（AI 服务商/模型/API Key/代理口令/EasyScholar Key）单独走「同步密码」端到端加密：
 // 本机 AES-256-GCM 加密后以 api_creds 模块上传，云端只存密文；登录且本机已解锁时自动同步，无明文密钥出本机。
 // 多端自动拉取：登录后每 45 秒轻量检查 user_sync 的 module/updated_at 签名，并在窗口聚焦 / 页面重新可见 / 网络恢复时
@@ -10,6 +10,8 @@ import { getCloudConfig } from '../platform/cloud.js';
 import { setStorageChangeHook } from '../platform/storage.js';
 import store from '../core/utils/store.js';
 import journalRank from '../core/utils/journal-rank.js';
+import cloudSync from '../core/utils/cloud-sync.js';
+import studySync from '../core/utils/study-sync.js';
 import auth from '../platform/auth.js';
 import {
   KEYS, SYNCED_KEYS, CREDS_MODULE, normalizeTombstones, localKeysOf, detectLocalDeletions,
@@ -108,6 +110,7 @@ function computeDataSignature() {
     const scheduleDays = rawDays && typeof rawDays === 'object' && !Array.isArray(rawDays) ? rawDays : {};
     const rawSchSet = wx.getStorageSync(KEYS.scheduleSettings);
     const schSet = rawSchSet && typeof rawSchSet === 'object' && !Array.isArray(rawSchSet) ? rawSchSet : {};
+    const studySig = studySync.canon(studySync.collectLocal());
     return JSON.stringify({
       d: docSig,
       q: qa.length + '|' + (lastQa ? String(lastQa.id || '') + '|' + String(lastQa.answer || '').length + '|' + (lastQa.createdAt || 0) : ''),
@@ -123,6 +126,7 @@ function computeDataSignature() {
       sc: scheduleCustom.map((t) => [t && t.id, (t && t.updatedAt) || 0, t && t.title, t && Array.isArray(t.steps) ? t.steps.length : 0].join(':')).join(','),
       sd: Object.keys(scheduleDays).sort().map((k) => k + '=' + (Array.isArray(scheduleDays[k]) ? scheduleDays[k].map((it) => [it && it.id, (it && it.updatedAt) || 0, it && it.status, (it && it.usedSec) || 0].join(':')).join(';') : '')).join(','),
       ss: [schSet.remind, schSet.autoNext, schSet.vibrate, schSet.updatedAt || 0].join(':'),
+      sp: studySig,
     });
   } catch (e) {
     return '';
@@ -322,6 +326,7 @@ export async function initSync() {
   setStorageChangeHook((key) => {
     if (!suppress && SYNCED_KEYS.indexOf(key) >= 0) schedulePush();
   });
+  try { cloudSync.setAutoSyncHandler(schedulePush); } catch (e) { /* ignore */ }
   try {
     const saved = wx.getStorageSync(KEYS.state);
     if (saved && typeof saved === 'object') {
@@ -590,6 +595,7 @@ function readLocalData() {
     scheduleCustom: arr(wx.getStorageSync(KEYS.scheduleCustom)),
     scheduleDays: obj(wx.getStorageSync(KEYS.scheduleDays)),
     scheduleSettings: obj(wx.getStorageSync(KEYS.scheduleSettings)),
+    studyProgress: studySync.collectLocal(),
     tombstones: normalizeTombstones(wx.getStorageSync(KEYS.tombstones)),
   };
 }
@@ -617,6 +623,8 @@ function applyMerged(result) {
     wx.setStorageSync(KEYS.scheduleDays, merged.scheduleDays && typeof merged.scheduleDays === 'object' && !Array.isArray(merged.scheduleDays) ? merged.scheduleDays : {});
     wx.setStorageSync(KEYS.scheduleSettings, merged.scheduleSettings && typeof merged.scheduleSettings === 'object' ? merged.scheduleSettings : {});
   } catch (e) { /* ignore */ }
+  // 学习记录（study_progress）：只写发生变化的本地区块（与小程序端使用同一组本机键）
+  try { studySync.applyLocal(merged.studyProgress || {}); } catch (e) { /* ignore */ }
   // 设置：只写非敏感字段，保留本机 apiKey / keys / proxyToken / cloudProxy / baseUrl
   try {
     const curRaw = wx.getStorageSync(KEYS.settings);
@@ -791,6 +799,7 @@ export function syncNow() {
           fav: merged.fav.length,
           scheduleCustom: (merged.scheduleCustom || []).length,
           scheduleDayItems: Object.keys(merged.scheduleDays || {}).reduce((n, k) => n + ((merged.scheduleDays[k] || []).length), 0),
+          study: merged.studyProgress ? studySync.countsOf(merged.studyProgress) : null,
         },
       };
     } catch (e) {

@@ -4,7 +4,7 @@
     <view class="card">
       <view class="title">账号与同步</view>
       <template v-if="!authState.loggedIn">
-        <view class="sub">当前为游客模式：数据只保存在本机。登录后可在网页 / 电脑 / 安卓之间同步学习记录、刷题错题收藏、问答历史、资料库文字片段与设置；API 配置可用同步密码端到端加密后跨设备同步（云端只存密文）。</view>
+        <view class="sub">当前为游客模式：数据只保存在本机。登录后可在网页 / 电脑 / 安卓 / 微信小程序之间同步资料库、问答历史、错题/收藏/战绩、每日笔记、实验日程、学习记录（要点/复习/病例/技能/学习活动/考试目标）与设置；API 配置可用同步密码端到端加密后跨设备同步（云端只存密文）。</view>
         <view class="field-label">邮箱</view>
         <input class="input" v-model="email" type="text" placeholder="name@example.com（首次登录自动注册）" :disabled="otpSending || loggingIn" />
         <view class="row btn-row">
@@ -26,7 +26,7 @@
           <view class="btn btn-primary" @click="syncNowManual">{{ syncing ? '同步中…' : '立即同步' }}</view>
           <view class="btn btn-ghost" @click="logoutAccount">退出登录</view>
         </view>
-        <view class="muted tip">同步内容：资料库元数据与文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置；API 配置设置同步密码后以密文同步（见下方）。退出后回到游客模式，本机数据保留。</view>
+        <view class="muted tip">同步内容：资料库元数据与文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置、实验日程、学习记录（要点收藏/掌握、间隔复习、病例/技能成绩、学习活动与考试目标）；API 配置设置同步密码后以密文同步（见下方）。退出后回到游客模式，本机数据保留。</view>
 
         <view class="pair-box">
           <view class="pair-title">绑定微信小程序</view>
@@ -856,7 +856,7 @@ async function verifyCode() {
       const credHint = cs === 'locked'
         ? '；云端有加密的 API 配置，请在下方输入同步密码恢复'
         : (cs === 'setup' ? '；本机已有 API 配置，可在下方设置同步密码加密同步到云端' : '');
-      authMsg.value = '登录成功' + (c ? ('，已同步：资料 ' + c.docs + ' 份、问答 ' + c.qa + ' 条、错题 ' + c.wrong + ' 道、收藏 ' + c.fav + ' 道') : '') + credHint;
+      authMsg.value = '登录成功' + (c ? ('，已同步：资料 ' + c.docs + ' 份、问答 ' + c.qa + ' 条、错题 ' + c.wrong + ' 道、收藏 ' + c.fav + ' 道') + (c.study && (c.study.activeDays || c.study.favPoints || c.study.masteredPoints || c.study.reviewCards) ? '、学习记录已同步' : '') : '') + credHint;
     }
   } catch (e) {
     authMsg.value = (e && e.message) || '登录失败，请重试';

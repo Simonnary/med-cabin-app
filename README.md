@@ -19,6 +19,8 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
 
+**待发布更新（2027-01-01，源码已合入，待随 v0.4.5 发布）：APP 三端 `study_progress` 四端同步**——APP 刷题作答与每局结算写入每日学习活动并同步四端；拉取/合并/写回小程序端的要点收藏与掌握、间隔复习、病例/技能成绩、学习活动与考试目标（与小程序端同组 12 个本机键同格式，丢弃任何密钥/未知字段）；「我的」新增「学习记录（四端同步）」只读卡片展示统计与考试目标倒计时；`npm test` 76/76 通过。
+
 **v0.4.4 更新（安卓更新清单防缓存）**：安卓真机验证发现 CloudBase 清单带 `Cache-Control: max-age=300`，安卓 WebView 会缓存旧清单 5 分钟，导致刚发布新版本时「检查更新」可能短时间查不到；现对 CloudBase 更新清单请求附加 `_t` 时间戳强制取最新（GitHub API 不受影响）。其余功能同 v0.4.3（安卓应用内更新 + 多端自动拉取）。
 
 **v0.4.3 更新（安卓端应用内更新）**：安卓 APP 设置页新增「安卓端更新」卡片——应用内检查新版本（CloudBase 镜像优先、GitHub Release 兜底）、后台下载 APK 并校验文件大小与 SHA-256、校验通过后调起系统安装器覆盖安装（同一正式签名可直接升级，无需卸载）；Android 8+ 首次使用会引导在系统设置中允许「安装未知应用」。更新清单 `updates/desktop/latest.json` 新增 `androidUrl` / `androidMirrorUrl` / `androidSha256` / `androidSize` 字段；APK 同步上传 CloudBase `updates/android/` 国内镜像。
@@ -51,10 +53,10 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 | --- | --- | --- |
 | 问答 | `src/pages/chat/chat.vue` | 选择检索范围（全部知识库 / 59 本云端教材 / 我的资料）；云端教材 + 本地资料库合并检索；调用大模型（火山方舟 / 智谱 / DeepSeek / 自定义 OpenAI 兼容接口）；回答附引用原文——云端教材为**原 PDF 对应页的直接截图**，本地资料为上传原图或原文片段；思维导图大纲；**回答反馈**（👍 有用 / 👎 没帮助 + 纠正说明作为本机「纠正记忆」参与后续相似提问 / ✉️ 反馈给作者提交云端）；本机问答历史 |
 | 知识库 | `src/pages/kb/kb.vue` | 云端教材 59 本（约 9.6 万个原文片段）浏览、搜索、直接问答；「我的资料库」上传 PDF / Word(docx) / 文本(txt、md) / 图片（jpg、png、webp，单文件 ≤ 100MB），本地解析切片、删除 |
-| 刷题 | `src/pages/quiz/quiz.vue` | 刷题模式（点选项先高亮，点「确认提交」判分）/ 考试模式（点选项立即判分）；6 个题源：云端教材（预生成题库）、医学题库（预生成题库）、内置课本（261 要点）、我的资料库、错题复习、我的收藏；30s 倒计时、🔥 连击、战绩（局数 / 最高连击 / 打卡天数 / 总正确率）；错题本（答对 2 次移出）与收藏 |
+| 刷题 | `src/pages/quiz/quiz.vue` | 刷题模式（点选项先高亮，点「确认提交」判分）/ 考试模式（点选项立即判分）；6 个题源：云端教材（预生成题库）、医学题库（预生成题库）、内置课本（261 要点）、我的资料库、错题复习、我的收藏；30s 倒计时、🔥 连击、战绩（局数 / 最高连击 / 打卡天数 / 总正确率）；错题本（答对 2 次移出）与收藏；每题作答与每局结算计入每日学习活动（`study_progress`）并自动同步四端 |
 | 实验 | `src/pages/exp/exp.vue` 等 | 底部四模块之一，参考小程序移植：实验日程表与提醒开关、流程卡片（13 张教学流程 + 自建卡片、分类筛选与搜索）、实验知识、实验详情、安排实验日程 |
 | 文献速递 | `src/pages/lit/lit.vue` | PubMed 检索（近 7 / 30 / 90 天 / 1 年）+ 独立「↻ 刷新最新」按钮 + 每日自动刷新；标题中文翻译（需 AI Key，本地缓存 300 条）；中科院分区、影响因子展示与筛选 + 「当前筛选」摘要；AI 中文亮点解读；检索结果缓存；右上角「! 开放获取信息」弹层（OA 候选链接、复制 DOI、复制 Sci-Hub 网址提示）；「加入知识库」三级链路（OA PDF 转存并生成页图 → PMC 开放获取全文 → 题录摘要兜底）；「复制 PMID 链接」 |
-| 我的 | `src/pages/me/me.vue` | 顶部账号卡片（游客模式 / 已登录邮箱 + 三端同步状态，点击进设置）、数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
+| 我的 | `src/pages/me/me.vue` | 顶部账号卡片（游客模式 / 已登录邮箱 + 三端同步状态，点击进设置）、数据概览（云端教材 / 片段 / 我的资料 / 问答记录 / 刷题局数 / 错题 / 收藏）、**学习记录（四端同步）**卡片（收藏/已掌握要点、复习卡片、学习天数、病例/技能记录、考试目标倒计时，与小程序端同步）、设置与知识库入口、当前模型与 Key 状态（云端代理已配置 / API Key 已配置 / 未配置） |
 | 设置 | `src/pages/settings/settings.vue` | 账号与同步（游客模式说明、邮箱输入 + 发送验证码 + 验证码登录/自动注册；已登录显示邮箱、最近同步时间、立即同步、**生成小程序绑定码**、**API 配置加密同步**（设置 / 修改同步密码、输入同步密码解锁恢复、忘记密码重置）、退出登录）；AI 模型（APP 端只列火山方舟 / 智谱 / DeepSeek / 自定义：服务商、模型 ID、API Key、「云端代理（免填自己的 API Key）」开关与代理口令、自定义 Base URL、保存、测试连接）；期刊指标 EasyScholar SecretKey；「云端接入」卡片仅在没有内置 `VITE_MED_CLOUDBASE_KEY` 的自建版本里显示；Windows 桌面端额外显示「桌面端更新」卡片（当前版本 / 「自动更新」开关 / 检查更新 / 下载并更新，H5 与安卓不显示）；每个服务商下方展示「配置方法」分步指引与控制台地址一键复制；游客模式选智谱免费模型且 API Key 留空时自动走作者提供的云端智谱免费通道（`medAi` `guestFree`，密钥不明文暴露） |
 
 ---
@@ -102,7 +104,7 @@ med-cabin-app/
 ├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
 ├─ deploy/user-sync.sql        # 账号云同步 PG 表 user_sync + GRANT + RLS 策略（逐条执行，见「账号与同步」）
 ├─ deploy/user-sync-pairing.sql # 小程序绑定码表 sync_pair_codes、绑定关系 sync_bindings、分片暂存 sync_stage + RLS
-├─ tests/run.mjs               # Node 离线回归测试（70 项）
+├─ tests/run.mjs               # Node 离线回归测试（76 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
 └─ package.json
@@ -230,6 +232,7 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 | `qa` | 问答历史（最多 60 条） | 按 id 并集保留较新、按创建时间升序；「清空问答记录」写 `qaClearedAt` 墓碑过滤旧记录 |
 | `quiz_wrong` / `quiz_fav` | 错题本（≤200）/ 收藏题（≤300） | 按题干 question 并集保留 createdAt 较新；本地删除经上次同步快照对比写入墓碑 |
 | `quiz_stats` | 刷题战绩 | 各计数取最大值、打卡日期并集（最多 365 天） |
+| `study_progress` | 学习记录（要点收藏/掌握、间隔复习卡片与设置、病例/技能成绩、学习活动、考试目标；与小程序端同组 12 个本机键同格式） | 要点快照 updatedAt 较新胜（相同取并集）；复习卡片逐 key 较新胜 + removed 墓碑 + clearedAt；病例/技能按 id 较新胜 + 删除墓碑；活动按日逐指标取最大值；目标按 updatedAt 较新胜；远端不存在且本机为空时不上传空模块 |
 | `journal` | 每日笔记 | 按日期并集，同一天保留更长文本 |
 | `feedback` | 本地问答反馈 / 纠正记忆 | 按 id 并集取 `updatedAt` 较新 |
 | `settings` | **仅非敏感设置**：provider / model / homeModules / moduleOrder / updatedAt | 取 updatedAt 较新一侧；写入本机时保留本机 apiKey / keys / proxyToken / cloudProxy / baseUrl |
@@ -237,6 +240,8 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 **普通同步模块绝不同步**：API Key、密钥表 `keys`、云端代理口令 `proxyToken`、EasyScholar SecretKey、云端接入密钥、资料原文件（PDF/图片）、页图/预生成题库等缓存、实验日程与计时状态。这些字段不会出现在上面的同步快照与云端记录中（有单测断言）。
 
 **多端自动拉取（2027-01-01 新增）**：登录后 APP 三端每 45 秒轻量查询 `user_sync` 的 `module + updated_at` 签名（只取小字段，不拉取大片段），并在窗口聚焦 / 页面重新可见 / 网络恢复 / App 切回前台时立即检查（5 秒节流）；只有云端签名与上次同步不一致才执行完整拉取合并，合并写回本机后将 `remoteSig` 存入 `med_sync_state_v1`，避免自己上传引起的 `updated_at` 变化触发重复拉取；远端数据写回后通过 `uni.$emit('med-sync-remote-applied')` 通知知识库 / 实验 / 文献速递 / 我的 / 刷题页面刷新。
+
+**学习记录 `study_progress`（2027-01-01 新增，四端同步）**：APP 三端（H5 / 桌面 / 安卓）已接入；本机沿用与小程序端完全相同的 12 个存储键（`med_point_favs_v1`、`med_point_mastered_v1`、`med_study_sync_meta_v1`、`med_review_cards_v1`、`med_review_settings_v1`、`med_review_meta_v1`、`med_case_records_v1`、`med_case_sync_meta_v1`、`med_skill_records_v1`、`med_skill_sync_meta_v1`、`med_study_activity_v1`、`med_study_goals_v1`），拉取/合并/写回与 `medSync` 服务端白名单格式一致并丢弃任何密钥/未知字段。APP 端刷题作答（`quiz`）与每局结算（`quizRound`）写入每日学习活动，自动进入 `study_progress.activity` 并同步；要点收藏/掌握、间隔复习、病例/技能成绩、学习活动与考试目标由小程序端产生并同步到 APP，APP「我的 → 学习记录（四端同步）」只读展示统计与考试目标；APP 暂未提供这些学习工具编辑 UI，后续新增工具可直接读写同组本机键参与四端同步。
 
 **API 配置加密同步（同步密码端到端加密）**：AI 服务商 / 模型 / Base URL / API Key / 多服务商 `keys` / 云端代理开关与口令 / EasyScholar SecretKey 走独立的 `api_creds` 模块——上传前在本机用用户设置的「同步密码」经 PBKDF2-SHA256（120,000 次迭代 + 随机 16 字节 salt）派生 AES-256-GCM 密钥加密，云端只保存 `{ v, alg, kdf, iter, salt, iv, ct, updatedAt }` 密文，不保存明文，详见下文「API 配置加密同步」。
 

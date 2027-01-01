@@ -1,7 +1,8 @@
 // 账号云同步的纯逻辑（不依赖 CloudBase SDK / 网络，方便离线单测）
-// 同步范围：我的资料库（元数据 + 解析文字片段）、问答历史、刷题错题/收藏/战绩、每日笔记、问答反馈、非敏感设置、实验日程三模块。
+// 同步范围：我的资料库（元数据 + 解析文字片段）、问答历史、刷题错题/收藏/战绩、每日笔记、问答反馈、非敏感设置、实验日程三模块、学习记录 study_progress。
 // 不同步：API Key、代理口令、EasyScholar Key 等密钥；资料原文件（PDF/图片）与页图缓存。
 import fflate from '../core/utils/vendor/fflate.js';
+import studySync from '../core/utils/study-sync.js';
 
 export const KEYS = {
   docs: 'med_docs_v1',
@@ -23,6 +24,7 @@ export const KEYS = {
 export const SYNCED_KEYS = [
   KEYS.docs, KEYS.qa, KEYS.wrong, KEYS.fav, KEYS.stats, KEYS.journal, KEYS.feedback, KEYS.settings,
   KEYS.scheduleCustom, KEYS.scheduleDays, KEYS.scheduleSettings,
+  ...Object.values(studySync.KEYS),
 ];
 
 export const LIMITS = { qa: 60, wrong: 200, fav: 300, feedback: 200 };
@@ -657,9 +659,18 @@ export function normalizeRemoteRecords(rows) {
   return out;
 }
 
+// 学习记录 study_progress 是否需要上传（与小程序端 cloud-sync 规则一致：远端不存在且本机为空时不上传空模块）
+export function studyUploadNeeded(mergedStudy, remoteStudy) {
+  const mergedCanon = studySync.canon(studySync.normalizeStudyProgress(mergedStudy));
+  if (remoteStudy !== undefined && remoteStudy !== null) {
+    return studySync.canon(studySync.normalizeStudyProgress(remoteStudy)) !== mergedCanon;
+  }
+  return !studySync.isEmptyProgress(mergedStudy);
+}
+
 // 合并本地数据与云端模块记录：
-// local: { docs:[meta], chunks:{[id]:chunks}, qa, wrong, fav, stats, journal, feedback, settings, tombstones }
-// remoteRecords: { docs:{docs,deleted}, 'doc:<id>': packed, qa:{items,clearedAt}, quiz_wrong:{items,deleted}, quiz_fav:{items,deleted}, quiz_stats, journal, feedback, settings }
+// local: { docs:[meta], chunks:{[id]:chunks}, qa, wrong, fav, stats, journal, feedback, settings, studyProgress, tombstones }
+// remoteRecords: { docs:{docs,deleted}, 'doc:<id>': packed, qa:{items,clearedAt}, quiz_wrong:{items,deleted}, quiz_fav:{items,deleted}, quiz_stats, journal, feedback, settings, study_progress }
 // 返回 { merged, records, removedDocModules, removedDocs, chunkWrites }
 export function mergeAll(local, remoteRecords, now) {
   const l = local && typeof local === 'object' ? local : {};
@@ -711,12 +722,14 @@ export function mergeAll(local, remoteRecords, now) {
   const mergedScheduleSettings = mergeScheduleSettings(l.scheduleSettings, remote.schedule_settings);
   tombstones.scheduleCustom = mergedScheduleCustom.deleted;
   tombstones.scheduleDays = mergedScheduleDays.deleted;
+  const studyProgress = studySync.mergeStudyProgress(l.studyProgress || {}, remote.study_progress || {});
 
   const merged = {
     docs, chunks, qa, wrong, fav, stats, journal, feedback, settings, tombstones,
     scheduleCustom: mergedScheduleCustom.items,
     scheduleDays: mergedScheduleDays.days,
     scheduleSettings: mergedScheduleSettings,
+    studyProgress: studyProgress,
   };
 
   // 5) 规范化上传模块
@@ -734,6 +747,7 @@ export function mergeAll(local, remoteRecords, now) {
   if (hasScheduleCustomData(mergedScheduleCustom)) records.schedule_custom = mergedScheduleCustom;
   if (hasScheduleDaysData(mergedScheduleDays)) records.schedule_days = mergedScheduleDays;
   if (hasScheduleSettingsData(mergedScheduleSettings)) records.schedule_settings = mergedScheduleSettings;
+  if (studyUploadNeeded(studyProgress, remote.study_progress)) records.study_progress = studyProgress;
   docs.forEach((d) => {
     if (chunks[d.id] && chunks[d.id].length) records['doc:' + d.id] = packChunks(chunks[d.id]);
   });
@@ -816,6 +830,7 @@ export default {
   normalizeScheduleSettings,
   hasScheduleSettingsData,
   mergeScheduleSettings,
+  studyUploadNeeded,
   normalizeRemoteRecords,
   mergeAll,
   remoteMetaSignature,

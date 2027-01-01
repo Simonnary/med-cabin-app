@@ -31,6 +31,18 @@
       </view>
     </view>
 
+    <view class="card">
+      <view class="section-title">学习记录（四端同步）</view>
+      <view class="stat-grid">
+        <view class="stat"><view class="stat-num">{{ studyCounts.favPoints }}</view><view class="muted">收藏要点</view></view>
+        <view class="stat"><view class="stat-num">{{ studyCounts.masteredPoints }}</view><view class="muted">已掌握要点</view></view>
+        <view class="stat"><view class="stat-num">{{ studyCounts.reviewCards }}</view><view class="muted">复习卡片</view></view>
+        <view class="stat"><view class="stat-num">{{ studyCounts.activeDays }}</view><view class="muted">学习天数</view></view>
+      </view>
+      <view class="muted study-extra">病例记录 {{ studyCounts.caseRecords }} · 技能自测 {{ studyCounts.skillRecords }}<text v-if="studyGoalText"> · {{ studyGoalText }}</text></view>
+      <view class="muted study-tip">要点收藏/掌握、间隔复习、病例与技能记录与小程序端同步；本端刷题会计入每日学习活动并同步四端。</view>
+    </view>
+
     <view class="card menu-card">
       <view class="menu-item" @click="goChat">
         <text class="menu-icon">💬</text>
@@ -102,6 +114,8 @@ import store from '../../core/utils/store.js';
 import cloudKb from '../../core/utils/cloud-kb.js';
 import quiz from '../../core/utils/quiz.js';
 import llm from '../../core/utils/llm.js';
+import studySync from '../../core/utils/study-sync.js';
+import studyActivity from '../../core/utils/study-activity.js';
 import * as query from '../../services/query.js';
 import sync from '../../services/sync.js';
 
@@ -115,6 +129,8 @@ const local = ref({ docs: 0, chunks: 0, qa: 0 });
 const quizStats = ref({});
 const wrongCount = ref(0);
 const favCount = ref(0);
+const studyCounts = ref({ favPoints: 0, masteredPoints: 0, reviewCards: 0, caseRecords: 0, skillRecords: 0, activeDays: 0, hasGoals: false });
+const studyGoalText = ref('');
 const engineLabel = ref('');
 const modelLabel = ref('');
 const hasKey = ref(false);
@@ -138,6 +154,15 @@ function refresh() {
   quizStats.value = quiz.getStats();
   wrongCount.value = quiz.getWrong().length;
   favCount.value = quiz.getFav().length;
+  const sp = studySync.collectLocal();
+  studyCounts.value = studySync.countsOf(sp);
+  const g = sp.goals || {};
+  if (g.examName || g.examDate) {
+    const dl = studyActivity.daysLeft(g.examDate);
+    studyGoalText.value = '考试目标：' + (g.examName || '未命名') + (g.examDate ? ('（' + g.examDate + (dl === null ? '' : '，剩 ' + dl + ' 天') + '）') : '');
+  } else {
+    studyGoalText.value = '';
+  }
   const settings = store.getSettings();
   engineLabel.value = llm.providerLabel(settings);
   modelLabel.value = llm.resolveModel(settings);
@@ -200,6 +225,8 @@ onUnmounted(() => {
 .hero-title { font-size: 44rpx; font-weight: 800; color: #5b5bd6; margin-bottom: 8rpx; }
 .stat-grid { display: flex; }
 .stat-grid-second { margin-top: 24rpx; }
+.study-extra { margin-top: 18rpx; }
+.study-tip { margin-top: 8rpx; }
 .stat { flex: 1; text-align: center; }
 .stat-num { font-size: 36rpx; font-weight: 700; color: #1f2329; }
 .menu-card { padding: 8rpx 24rpx; }

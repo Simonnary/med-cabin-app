@@ -847,6 +847,8 @@ const syncCore = (await import('../src/services/sync-core.js')).default;
 const credCrypto = (await import('../src/services/cred-crypto.js')).default;
 const syncService = (await import('../src/services/sync.js')).default;
 const authMod = (await import('../src/platform/auth.js')).default;
+const studySync = (await import('../src/core/utils/study-sync.js')).default;
+const studyActivity = (await import('../src/core/utils/study-activity.js')).default;
 
 check('isValidEmail 邮箱格式校验', () => {
   assert.equal(authMod.isValidEmail('student@example.com'), true);
@@ -1270,6 +1272,249 @@ check('mergeAll：清空问答墓碑 clearedAt 会过滤旧问答，新问答保
   assert.deepEqual(r.merged.qa.map((q) => q.id), ['qNew2', 'qNew']);
   assert.equal(r.merged.tombstones.qaClearedAt, 1500);
   assert.equal(r.records.qa.clearedAt, 1500);
+});
+
+check('study_progress 归一化：只保留白名单字段，丢弃密钥与未知字段', () => {
+  const p = studySync.normalizeStudyProgress({
+    pointFavs: { items: ['s1::A', 's1::A', '', 's2::B'], updatedAt: 100 },
+    pointMastered: { items: ['s2::B'], updatedAt: 120 },
+    review: {
+      cards: {
+        c1: { key: 'c1', subjectId: 's1', pointTitle: '静息电位', stage: 2, intervalDays: 3, dueAt: 500, reps: 2, lapses: 1, firstReviewedAt: 200, lastReviewedAt: 300, updatedAt: 300 },
+        c2: { key: 'c2', removed: true, updatedAt: 400 },
+      },
+      settings: { newPerDay: 15, updatedAt: 300 },
+      clearedAt: 50,
+    },
+    cases: {
+      records: { case1: { caseId: 'case1', lastScore: 8, lastPercent: 80, lastGrade: '良', bestScore: 9, bestPercent: 90, total: 10, attempts: 2, lastAnswers: [1, 2], history: [{ score: 8, total: 10, percent: 80, at: 300 }], updatedAt: 350 } },
+      deleted: { oldCase: 200 },
+      clearedAt: 0,
+    },
+    skills: {
+      records: { sk1: { skillId: 'sk1', scores: { p1: 2, p2: 0, p3: 1 }, lastScore: 16, maxScore: 20, percent: 80, grade: '良', bestPercent: 90, ratedCount: 2, totalCount: 3, history: [], updatedAt: 360 } },
+      deleted: {},
+      clearedAt: 0,
+    },
+    activity: { days: { '2027-01-01': { quizAnswered: 5, quizCorrect: 4, quizRounds: 1, review: 2, cases: 1, skills: 1, pointsMastered: 3, extra: 99 }, 'bad-key': { quizAnswered: 1 } }, updatedAt: 400 },
+    goals: { examName: '期末', examDate: '2027-06-01', sprint: true, dailyTarget: 40, updatedAt: 450 },
+    apiKey: 'SECRET_SHOULD_DROP',
+    easyScholarKey: 'SECRET2_SHOULD_DROP',
+    extra: { x: 1 },
+  });
+  assert.equal(p.v, 1);
+  assert.deepEqual(Object.keys(p).sort(), ['activity', 'cases', 'goals', 'pointFavs', 'pointMastered', 'review', 'skills', 'v']);
+  assert.deepEqual(p.pointFavs, { items: ['s1::A', 's2::B'], updatedAt: 100 });
+  assert.deepEqual(Object.keys(p.review.cards.c2).sort(), ['key', 'removed', 'updatedAt']);
+  assert.equal(p.review.cards.c1.pointTitle, '静息电位');
+  assert.equal(p.review.cards.c1.stage, 2);
+  assert.deepEqual(p.skills.records.sk1.scores, { p1: 2, p3: 1 });
+  assert.equal(p.activity.days['2027-01-01'].quizAnswered, 5);
+  assert.equal(p.activity.days['2027-01-01'].extra, undefined);
+  assert.equal(p.activity.days['bad-key'], undefined);
+  assert.equal(p.goals.examName, '期末');
+  assert.equal(p.cases.records.case1.lastAnswers.length, 2);
+  const serialized = JSON.stringify(p);
+  assert.ok(!serialized.includes('SECRET'), 'study_progress 归一化结果不能包含密钥字段');
+  assert.equal(syncCore.deepEqual(p, studySync.normalizeStudyProgress(p)), true, '归一化应幂等');
+});
+
+check('study_progress 合并：快照较新胜 / 复习逐卡+墓碑 / 病例技能墓碑 / 活动逐指标取大 / 目标较新胜', () => {
+  const local = studySync.normalizeStudyProgress({
+    pointFavs: { items: ['p1', 'p2'], updatedAt: 100 },
+    pointMastered: { items: ['p1'], updatedAt: 100 },
+    review: { cards: { c1: { key: 'c1', stage: 1, updatedAt: 100 }, c3: { key: 'c3', stage: 1, updatedAt: 100 } }, settings: { newPerDay: 10, updatedAt: 100 } },
+    cases: { records: { caseA: { caseId: 'caseA', lastScore: 5, updatedAt: 100 }, caseDel: { caseId: 'caseDel', lastScore: 6, updatedAt: 100 } }, deleted: {}, clearedAt: 0 },
+    skills: { records: { skillA: { skillId: 'skillA', percent: 40, updatedAt: 50 } }, deleted: {}, clearedAt: 0 },
+    activity: { days: { '2027-01-01': { quizAnswered: 2, quizCorrect: 1 } }, updatedAt: 100 },
+    goals: { examName: '旧目标', examDate: '', dailyTarget: 30, updatedAt: 100 },
+  });
+  const remote = studySync.normalizeStudyProgress({
+    pointFavs: { items: ['p2', 'p3'], updatedAt: 200 },
+    pointMastered: { items: ['p2'], updatedAt: 50 },
+    review: { cards: { c1: { key: 'c1', stage: 2, updatedAt: 300 }, c2: { key: 'c2', removed: true, updatedAt: 200 }, c3: { key: 'c3', stage: 5, updatedAt: 50 } }, settings: { newPerDay: 15, updatedAt: 300 } },
+    cases: { records: { caseA: { caseId: 'caseA', lastScore: 9, updatedAt: 300 }, caseB: { caseId: 'caseB', lastScore: 7, updatedAt: 300 }, caseDel: { caseId: 'caseDel', lastScore: 9, updatedAt: 100 } }, deleted: { caseDel: 250 }, clearedAt: 0 },
+    skills: { records: { skillA: { skillId: 'skillA', percent: 80, updatedAt: 200 } }, deleted: {}, clearedAt: 0 },
+    activity: { days: { '2027-01-01': { quizAnswered: 5, quizCorrect: 2 }, '2026-12-31': { review: 3 } }, updatedAt: 200 },
+    goals: { examName: '新目标', examDate: '2027-06-01', dailyTarget: 40, sprint: true, updatedAt: 200 },
+  });
+  const m = studySync.mergeStudyProgress(local, remote);
+  assert.deepEqual(m.pointFavs.items, ['p2', 'p3']);
+  assert.equal(m.pointFavs.updatedAt, 200);
+  assert.deepEqual(m.pointMastered.items, ['p1']);
+  assert.equal(m.pointMastered.updatedAt, 100);
+  assert.equal(m.review.cards.c1.stage, 2);
+  assert.equal(m.review.cards.c2.removed, true);
+  assert.equal(m.review.cards.c3.stage, 1);
+  assert.equal(m.review.settings.newPerDay, 15);
+  assert.equal(m.cases.records.caseA.lastScore, 9);
+  assert.equal(m.cases.records.caseB.lastScore, 7);
+  assert.equal(m.cases.records.caseDel, undefined, '病例删除墓碑应过滤旧记录');
+  assert.equal(m.cases.deleted.caseDel, 250);
+  assert.equal(m.skills.records.skillA.percent, 80);
+  assert.equal(m.activity.days['2027-01-01'].quizAnswered, 5);
+  assert.equal(m.activity.days['2027-01-01'].quizCorrect, 2);
+  assert.equal(m.activity.days['2026-12-31'].review, 3);
+  assert.equal(m.goals.examName, '新目标');
+  assert.equal(m.goals.examDate, '2027-06-01');
+  assert.equal(m.goals.sprint, true);
+  // 同 updatedAt 的要点快照取并集；clearedAt 过滤旧复习卡片
+  const tie = studySync.mergeStudyProgress(
+    studySync.normalizeStudyProgress({ pointFavs: { items: ['a'], updatedAt: 100 } }),
+    studySync.normalizeStudyProgress({ pointFavs: { items: ['b'], updatedAt: 100 } })
+  );
+  assert.deepEqual(tie.pointFavs.items, ['a', 'b']);
+  const cleared = studySync.mergeStudyProgress(
+    studySync.normalizeStudyProgress({ review: { cards: { old: { key: 'old', stage: 1, updatedAt: 100 }, fresh: { key: 'fresh', stage: 1, updatedAt: 600 } }, clearedAt: 0 } }),
+    studySync.normalizeStudyProgress({ review: { cards: {}, clearedAt: 500 } })
+  );
+  assert.equal(cleared.review.cards.old, undefined);
+  assert.ok(cleared.review.cards.fresh);
+  assert.equal(cleared.review.clearedAt, 500);
+  assert.equal(studySync.isEmptyProgress(studySync.normalizeStudyProgress({})), true);
+  const counts = studySync.countsOf(m);
+  assert.equal(counts.favPoints, 2);
+  assert.equal(counts.masteredPoints, 1);
+  assert.equal(counts.reviewCards, 2);
+  assert.equal(counts.caseRecords, 2);
+  assert.equal(counts.skillRecords, 1);
+  assert.ok(counts.activeDays >= 2);
+  assert.equal(counts.hasGoals, true);
+});
+
+check('study-sync collectLocal / applyLocal 使用与小程序相同的 12 个本机键并可幂等写回', () => {
+  const keys = Object.values(studySync.KEYS);
+  keys.forEach((k) => { try { wx.removeStorageSync(k); } catch (e) { /* ignore */ } });
+  const progress = studySync.normalizeStudyProgress({
+    pointFavs: { items: ['s1::收藏'], updatedAt: 1000 },
+    pointMastered: { items: ['s2::掌握'], updatedAt: 1100 },
+    review: { cards: { c1: { key: 'c1', subjectId: 's1', pointTitle: '静息电位', stage: 2, intervalDays: 3, dueAt: 5000, reps: 2, lapses: 0, firstReviewedAt: 1200, lastReviewedAt: 1300, updatedAt: 1300 } }, settings: { newPerDay: 15, updatedAt: 1200 }, clearedAt: 0 },
+    cases: { records: { case1: { caseId: 'case1', lastScore: 8, updatedAt: 1400 } }, deleted: { oldCase: 900 }, clearedAt: 0 },
+    skills: { records: { sk1: { skillId: 'sk1', scores: { p1: 2 }, percent: 80, updatedAt: 1500 } }, deleted: {}, clearedAt: 0 },
+    activity: { days: { '2027-01-01': { quizAnswered: 3, quizCorrect: 2, quizRounds: 1 } }, updatedAt: 1600 },
+    goals: { examName: '期末', examDate: '2027-06-01', sprint: true, dailyTarget: 40, updatedAt: 1700 },
+  });
+  const applied = studySync.applyLocal(progress);
+  assert.equal(applied.pointFavs, true);
+  assert.equal(applied.pointMastered, true);
+  assert.equal(applied.review, true);
+  assert.equal(applied.cases, true);
+  assert.equal(applied.skills, true);
+  assert.equal(applied.activity, true);
+  assert.equal(applied.goals, true);
+  const local = studySync.collectLocal();
+  assert.deepEqual(local.pointFavs.items, ['s1::收藏']);
+  assert.deepEqual(local.pointMastered.items, ['s2::掌握']);
+  assert.equal(local.review.cards.c1.stage, 2);
+  assert.equal(local.review.settings.newPerDay, 15);
+  assert.equal(local.cases.records.case1.lastScore, 8);
+  assert.equal(local.cases.deleted.oldCase, 900);
+  assert.equal(local.skills.records.sk1.percent, 80);
+  assert.equal(local.activity.days['2027-01-01'].quizAnswered, 3);
+  assert.equal(local.goals.examName, '期末');
+  assert.equal(studySync.canon(local), studySync.canon(progress));
+  assert.deepEqual(studySync.applyLocal(local), {}, '再次写回应无变化');
+  // 本机键名与小程序端保持一致
+  assert.ok(wx.getStorageSync('med_point_favs_v1'));
+  assert.ok(wx.getStorageSync('med_review_cards_v1'));
+  assert.ok(wx.getStorageSync('med_study_activity_v1'));
+  assert.ok(wx.getStorageSync('med_study_goals_v1'));
+  keys.forEach((k) => { try { wx.removeStorageSync(k); } catch (e) { /* ignore */ } });
+});
+
+check('study-activity：刷题/复习/病例/技能/掌握活动按日累加，考试目标与倒计时计算', () => {
+  try { wx.removeStorageSync(studyActivity.ACTIVITY_KEY); wx.removeStorageSync(studyActivity.GOALS_KEY); } catch (e) { /* ignore */ }
+  const t = new Date(2027, 0, 1, 10, 0, 0).getTime();
+  studyActivity.record('quiz', { correct: true }, t);
+  studyActivity.record('quiz', { correct: false }, t);
+  studyActivity.record('quizRound', {}, t);
+  studyActivity.record('review', {}, t);
+  studyActivity.record('case', {}, t);
+  studyActivity.record('skill', {}, t);
+  studyActivity.record('pointMastered', {}, t);
+  const day = studyActivity.getDays()['2027-01-01'];
+  assert.deepEqual(day, { quizAnswered: 2, quizCorrect: 1, quizRounds: 1, review: 1, cases: 1, skills: 1, pointsMastered: 1 });
+  assert.equal(studyActivity.getStreak(t), 1);
+  const g = studyActivity.setGoals({ examName: '期末', examDate: '2027-01-10', dailyTarget: 20, sprint: true }, t);
+  assert.equal(g.examName, '期末');
+  assert.equal(g.examDate, '2027-01-10');
+  assert.equal(g.dailyTarget, 20);
+  assert.equal(g.daysLeft, 9);
+  assert.equal(studyActivity.daysLeft('2027-01-10', t), 9);
+  assert.equal(studyActivity.daysLeft('bad-date', t), null);
+  studyActivity.clearGoals(t);
+  assert.equal(studyActivity.getGoals(t).examName, '');
+  try { wx.removeStorageSync(studyActivity.ACTIVITY_KEY); wx.removeStorageSync(studyActivity.GOALS_KEY); } catch (e) { /* ignore */ }
+});
+
+check('mergeAll：study_progress 四端合并（APP 刷题活动 + 小程序要点/复习/病例/技能/目标保留，空数据不上传）', () => {
+  const localStudy = studySync.normalizeStudyProgress({
+    pointFavs: { items: ['s1::本地收藏'], updatedAt: 6000 },
+    activity: { days: { '2027-01-01': { quizAnswered: 3, quizCorrect: 2, quizRounds: 1 } }, updatedAt: 5000 },
+  });
+  const remoteStudy = {
+    pointFavs: { items: ['s1::旧收藏'], updatedAt: 4000 },
+    pointMastered: { items: ['s1::已掌握'], updatedAt: 4100 },
+    review: { cards: { 's1::已掌握': { key: 's1::已掌握', subjectId: 's1', pointTitle: '已掌握', stage: 2, intervalDays: 3, dueAt: 9000, reps: 2, lapses: 0, firstReviewedAt: 4200, lastReviewedAt: 4500, updatedAt: 4500, removed: false } }, settings: { newPerDay: 15, updatedAt: 4200 }, clearedAt: 0 },
+    cases: { records: { case1: { caseId: 'case1', lastScore: 8, lastPercent: 80, lastGrade: '良', bestScore: 8, bestPercent: 80, total: 10, attempts: 1, lastAnswers: [1, 2], history: [], updatedAt: 4300 } }, deleted: {}, clearedAt: 0 },
+    skills: { records: { sk1: { skillId: 'sk1', scores: { p1: 2 }, lastScore: 10, maxScore: 20, percent: 50, grade: '中', bestPercent: 80, ratedCount: 1, totalCount: 2, history: [], updatedAt: 4400 } }, deleted: {}, clearedAt: 0 },
+    activity: { days: { '2027-01-01': { quizAnswered: 2, quizCorrect: 1, quizRounds: 0, review: 4, cases: 1, skills: 1, pointsMastered: 2 }, '2026-12-31': { review: 3 } }, updatedAt: 4500 },
+    goals: { examName: '期末', examDate: '2027-06-01', sprint: true, dailyTarget: 40, updatedAt: 9000 },
+    apiKey: 'SECRET_SHOULD_DROP',
+  };
+  const r = syncCore.mergeAll({ studyProgress: localStudy, tombstones: syncCore.emptyTombstones() }, { study_progress: remoteStudy }, 10000);
+  const sp = r.merged.studyProgress;
+  assert.deepEqual(sp.pointFavs.items, ['s1::本地收藏']);
+  assert.deepEqual(sp.pointMastered.items, ['s1::已掌握']);
+  assert.equal(sp.review.cards['s1::已掌握'].stage, 2);
+  assert.equal(sp.cases.records.case1.lastScore, 8);
+  assert.equal(sp.skills.records.sk1.percent, 50);
+  assert.equal(sp.activity.days['2027-01-01'].quizAnswered, 3);
+  assert.equal(sp.activity.days['2027-01-01'].review, 4);
+  assert.equal(sp.activity.days['2027-01-01'].quizRounds, 1);
+  assert.equal(sp.activity.days['2026-12-31'].review, 3);
+  assert.equal(sp.goals.examName, '期末');
+  assert.ok(r.records.study_progress, '合并结果与远端有差异时应生成上传模块');
+  assert.equal(r.records.study_progress.goals.examName, '期末');
+  assert.ok(!JSON.stringify(r.records.study_progress).includes('SECRET'));
+  assert.equal(syncCore.studyUploadNeeded(sp, remoteStudy), true);
+  const r2 = syncCore.mergeAll({ studyProgress: sp, tombstones: syncCore.emptyTombstones() }, { study_progress: r.records.study_progress }, 11000);
+  assert.equal(r2.records.study_progress, undefined, '远端与合并结果一致时不需要重复上传');
+  assert.equal(syncCore.studyUploadNeeded(sp, r.records.study_progress), false);
+  const r3 = syncCore.mergeAll({}, {}, 12000);
+  assert.equal(r3.records.study_progress, undefined, '本地为空且远端不存在时不上传空模块');
+  const r4 = syncCore.mergeAll({ studyProgress: studySync.normalizeStudyProgress({}) }, { study_progress: studySync.normalizeStudyProgress({}) }, 13000);
+  assert.equal(r4.records.study_progress, undefined);
+});
+
+await checkAsync('APP study_progress 同步接线：sync-core / sync / quiz / me / settings / port-core', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const coreSrc = read('services/sync-core.js');
+  const syncSrc = read('services/sync.js');
+  const stubSrc = read('core/utils/cloud-sync.js');
+  const quizSrc = read('pages/quiz/quiz.vue');
+  const meSrc = read('pages/me/me.vue');
+  const settingsSrc = read('pages/settings/settings.vue');
+  const portSrc = fs.readFileSync(path.join(root, '..', 'scripts', 'port-core.mjs'), 'utf8');
+  assert.ok(coreSrc.includes("import studySync from '../core/utils/study-sync.js'"));
+  assert.ok(coreSrc.includes('...Object.values(studySync.KEYS)'));
+  assert.ok(coreSrc.includes('studySync.mergeStudyProgress(l.studyProgress || {}, remote.study_progress || {})'));
+  assert.ok(coreSrc.includes('records.study_progress = studyProgress') && coreSrc.includes('export function studyUploadNeeded'));
+  assert.ok(syncSrc.includes('studySync.collectLocal()') && syncSrc.includes('studySync.applyLocal(merged.studyProgress || {})'));
+  assert.ok(syncSrc.includes('studyProgress: studySync.collectLocal()') && syncSrc.includes('sp: studySig'));
+  assert.ok(syncSrc.includes('cloudSync.setAutoSyncHandler(schedulePush)'));
+  assert.ok(stubSrc.includes('requestAutoSync') && stubSrc.includes('setAutoSyncHandler'));
+  assert.ok(quizSrc.includes("studyActivity.record('quiz', { correct: isCorrect })") && quizSrc.includes("studyActivity.record('quizRound')"));
+  assert.ok(quizSrc.includes('sync.requestPush()'));
+  assert.ok(meSrc.includes('学习记录（四端同步）') && meSrc.includes('studySync.countsOf') && meSrc.includes('studyActivity.daysLeft'));
+  assert.ok(settingsSrc.includes('学习记录（要点收藏/掌握、间隔复习、病例/技能成绩、学习活动与考试目标）'));
+  assert.ok(portSrc.includes("'study-activity.js'") && portSrc.includes("'study-sync.js'"));
+  assert.equal(typeof studySync.normalizeStudyProgress, 'function');
+  assert.equal(typeof studyActivity.record, 'function');
 });
 
 await checkAsync('APP 同步服务接线：日程三键纳入 sync 同步范围并进入数据签名', async () => {

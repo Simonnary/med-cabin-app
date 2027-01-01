@@ -40,6 +40,8 @@ const UTILS = [
   'mindmap.js',
   'features.js',
   'schedule.js',
+  'study-activity.js',
+  'study-sync.js',
 ];
 const DATA = ['cloud-kb.js', 'qbank.js', 'subjects.js', 'experiments.js', 'sop-templates.js'];
 
