@@ -64,7 +64,7 @@ fs.copyFileSync(path.join(here, 'updater.cjs'), path.join(appDir, 'updater.cjs')
 copyDir(web, path.join(appDir, 'web'));
 fs.writeFileSync(
   path.join(outDir, '使用说明.txt'),
-  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n自动更新：启动时自动检查新版本并弹窗提示，也可在「我的 → 设置 → 桌面端更新」手动检查；下载完成后点「立即重启」自动替换并重启（请把程序放在有写入权限的目录）。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」，可填自己的 API Key（火山方舟 / 智谱 / DeepSeek），或打开「云端代理」并填入代理口令（关注作者公众号并发送「小程序API」获取）。\r\n刷题 / 知识库 / 实验 / 文献速递无需 Key 即可使用；问答下方可对回答点赞 / 点踩纠正 / 反馈给作者。\r\n',
+  'MED小屋 APP 桌面端（Windows x64）\r\n\r\n解压后双击「MED小屋.exe」即可使用。\r\n自动更新：启动时自动检查新版本并弹窗提示，也可在「我的 → 设置 → 桌面端更新」手动检查；下载完成后点「立即重启」自动替换并重启（请把程序放在有写入权限的目录）。\r\n首次使用 AI 问答：进入「我的 → 设置 → AI 模型设置」，填写自己的 API Key（火山方舟 / 智谱 / DeepSeek）直连；游客模式选择智谱免费模型且 Key 留空可使用云端免费通道。\r\n刷题 / 知识库 / 实验 / 文献速递无需 Key 即可使用；问答下方可对回答点赞 / 点踩纠正 / 反馈给作者。\r\n',
   'utf8'
 );
 

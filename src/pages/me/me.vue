@@ -119,7 +119,7 @@ import studyActivity from '../../core/utils/study-activity.js';
 import * as query from '../../services/query.js';
 import sync from '../../services/sync.js';
 
-const version = '0.4.4';
+const version = '0.4.5';
 const accountState = ref({ loggedIn: false, email: '', uid: '' });
 const syncTimeText = ref('尚未同步');
 let unsubscribeAccount = null;
