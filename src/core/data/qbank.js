@@ -2,9 +2,9 @@
 // 仅包含云端习题集的轻量目录（不包含正文），用于刷题「医学题库」来源抽样。
 export default {
   VERSION: 1,
-  UPDATED_AT: "2026-12-30T05:57:47.452Z",
+  UPDATED_AT: "2027-01-01T12:44:34.689Z",
   BOOKS: [
-    {"id":"qb_3c9ff7e239","name":"内科学学习指导与习题集 第3版","shortName":"内科学","subject":"内科学","pageSet":"qb-3c9ff7e239","sourcePdf":"01.内科学学习指导与习题集3-全书签.pdf","pageCount":712,"chunkCount":1745},
+    {"id":"qb_3c9ff7e239","name":"内科学学习指导与习题集 第3版","shortName":"内科学","subject":"内科学","pageSet":"qb-3c9ff7e239","sourcePdf":"01.内科学学习指导与习题集3-全书签.pdf","pageCount":712,"chunkCount":1750},
     {"id":"qb_0bcfaf280a","name":"外科学学习指导与习题集 第4版","shortName":"外科学","subject":"外科学","pageSet":"qb-0bcfaf280a","sourcePdf":"02.外科学学习指导与习题集4-全书签.pdf","pageCount":577,"chunkCount":1787},
     {"id":"qb_d55d78e73a","name":"妇产科学习指导与习题集 第3版","shortName":"妇产科","subject":"妇产科","pageSet":"qb-d55d78e73a","sourcePdf":"03.妇产科学习指导与习题集3-全书签.pdf","pageCount":317,"chunkCount":901},
     {"id":"qb_1c2ec43d40","name":"儿科学学习指导与习题集 第3版","shortName":"儿科学","subject":"儿科学","pageSet":"qb-1c2ec43d40","sourcePdf":"04.儿科学学习指导与习题集3-全书签.pdf","pageCount":156,"chunkCount":433},
