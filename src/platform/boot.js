@@ -14,7 +14,7 @@ export function boot() {
     console.error('[boot] installWxShim failed', e);
   }
   try {
-    // 把旧版本存下的「成长计划 / 云端代理」设置改成 APP 端可用的直连形态
+    // 把旧版本存下的「成长计划 / 已下线云端代理」设置迁移为 APP 端可用的直连形态并清理旧代理字段
     normalizeAppSettings();
   } catch (e) {
     console.error('[boot] normalizeAppSettings failed', e);

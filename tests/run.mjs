@@ -221,16 +221,23 @@ check('云端教材 59 本、片段总数与问答范围', () => {
   assert.equal(opts[0].id, '');
   assert.ok(opts.length >= 60);
 });
-check('hasApiKey 判定逻辑（自备 API Key 或云端代理口令）', () => {
+check('hasApiKey 判定逻辑（自备 API Key 或游客免费通道；云端代理已下线）', () => {
   assert.equal(query.hasApiKey({ provider: 'ark', apiKey: '' }), false);
   assert.equal(query.hasApiKey({ provider: 'ark', apiKey: 'sk-x' }), true);
   // 小程序的「成长计划」免 Key 通道在 APP 端不可用，不算已配置
   assert.equal(query.hasApiKey({ provider: 'cloudbase' }), false);
-  // 云端代理必须同时开启 cloudProxy 且填写 proxyToken
+  // 云端代理已下线：旧配置里的 cloudProxy / proxyToken 不再视为可用
   assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true }), false);
-  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true, proxyToken: '   ' }), false);
-  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true, proxyToken: 'pw-1' }), true);
+  assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: true, proxyToken: 'pw-1' }), false);
   assert.equal(query.hasApiKey({ provider: 'ark', cloudProxy: false, proxyToken: 'pw-1' }), false);
+  // 游客模式智谱免费模型且未填 Key：走云端免费通道
+  assert.equal(query.hasApiKey({ provider: 'zhipu', model: 'glm-4.7-flash', apiKey: '' }), true);
+});
+check('云端代理已下线：settings.vue 不再包含代理开关 / 口令界面', () => {
+  const settingsVue = nodeFsTop.readFileSync('src/pages/settings/settings.vue', 'utf8');
+  assert.ok(!settingsVue.includes('云端代理'), '设置页不应再出现云端代理文案');
+  assert.ok(!settingsVue.includes('v-model="proxyToken"') && !settingsVue.includes('onProxyChange'));
+  assert.ok(settingsVue.includes('两种用法任选其一') && !settingsVue.includes('三种用法'));
 });
 check('features 为完整 AI 版（full）', () => {
   assert.equal(features.MODE, 'full');
@@ -368,63 +375,60 @@ check('appProviders 过滤掉仅小程序可用的成长计划', () => {
   assert.deepEqual(ids, ['ark', 'deepseek']);
   assert.equal(appEnv.hasWechatCloudAI(), false);
 });
-check('normalizeAppSettings 迁移旧配置，保留带口令的云端代理', () => {
+check('normalizeAppSettings 迁移旧配置：关闭并清理已下线的云端代理', () => {
   store.saveSettings({ provider: 'cloudbase', model: 'deepseek-v4.1-flash', cloudProxy: true, proxyToken: '' });
   assert.equal(appEnv.normalizeAppSettings(), true);
   const s = store.getSettings();
   assert.equal(s.provider, 'ark');
   assert.equal(s.model, 'doubao-seed-evolving');
-  assert.equal(s.cloudProxy, false); // 旧版无口令的 cloudProxy 自动关闭
+  assert.equal(s.cloudProxy, false);
   assert.equal(appEnv.normalizeAppSettings(), false); // 幂等
-  // 带代理口令的云端代理是合法配置，启动迁移不再强制关闭
+  // 云端代理已下线：旧版带口令的配置也强制清零
   store.saveSettings({ provider: 'ark', model: 'doubao-seed-evolving', cloudProxy: true, proxyToken: 'pw-1' });
+  assert.equal(appEnv.normalizeAppSettings(), true);
+  assert.equal(store.getSettings().cloudProxy, false);
+  assert.equal(store.getSettings().proxyToken, '');
   assert.equal(appEnv.normalizeAppSettings(), false);
-  assert.equal(store.getSettings().cloudProxy, true);
-  assert.equal(store.getSettings().proxyToken, 'pw-1');
 });
-check('friendlyAiError 把小程序专属 / 代理口令报错翻成 APP 能照做的提示', () => {
+check('friendlyAiError 把下线代理 / 云端免费通道报错翻成 APP 能照做的提示', () => {
   const a = query.friendlyAiError(new Error('当前微信基础库不支持云开发 AI，请升级微信版本或切换到其他服务商'));
   assert.ok(a.includes('AI 模型设置') && a.includes('成长计划'), a);
   const b = query.friendlyAiError(new Error('请先在「我的 → AI 模型设置」中填写 API Key'));
   assert.ok(b.includes('API Key'), b);
   const c = query.friendlyAiError(new Error('云函数调用失败：xxx'));
-  assert.ok(c.includes('云端代理'), c);
-  const p = query.friendlyAiError(new Error('代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 代理口令」检查（关注公众号并发送「小程序API」可获取）'));
-  assert.ok(p.includes('云端代理口令') && p.includes('小程序API'), p);
+  assert.ok(c.includes('云端免费通道'), c);
+  const p = query.friendlyAiError(new Error('代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 代理口令」检查'));
+  assert.ok(p.includes('云端代理功能已下线'), p);
   assert.equal(query.friendlyAiError(new Error('其他错误')), '其他错误');
 });
-await checkAsync('llm 云端代理：携带 proxyToken、缺口令本地拒绝、BAD_PASSCODE 可读', async () => {
+await checkAsync('llm 云端代理已下线：旧 cloudProxy 配置被忽略，自备 Key 走直连、无 Key 本地拒绝', async () => {
   const llm = (await import('../src/core/utils/llm.js')).default;
   const calls = [];
-  const orig = wx.cloud && wx.cloud.callFunction;
+  const origCloud = wx.cloud && wx.cloud.callFunction;
+  const origReq = wx.request;
   wx.cloud = wx.cloud || {};
   wx.cloud.callFunction = (opts) => {
     calls.push(opts.data);
-    if (opts.data.proxyToken === 'BAD') {
-      opts.success({ result: { ok: false, code: 'BAD_PASSCODE', error: '代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 代理口令」检查（关注公众号并发送「小程序API」可获取口令）' } });
-    } else {
-      opts.success({ result: { ok: true, content: 'ok-proxy', model: opts.data.model, engine: '豆包 · 云端代理' } });
-    }
+    opts.success({ result: { ok: true, content: 'should-not-call' } });
+  };
+  let reqs = 0;
+  wx.request = (opts) => {
+    reqs++;
+    opts.success({ statusCode: 200, data: { choices: [{ message: { content: 'ok-direct' } }], model: opts.data.model } });
   };
   try {
     const base = { provider: 'ark', model: 'doubao-seed-evolving', apiKey: '', cloudProxy: true, proxyToken: 'pw-1' };
-    assert.equal(llm.canVision(base), true);
-    const res = await llm.chat({ settings: base, messages: [{ role: 'user', content: 'hi' }], maxTokens: 120 });
-    assert.equal(res.content, 'ok-proxy');
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].action, 'chat');
-    assert.equal(calls[0].provider, 'ark');
-    assert.equal(calls[0].proxyToken, 'pw-1');
-    // 缺口令：在本地就拒绝，不发请求
-    await assert.rejects(() => llm.chat({ settings: Object.assign({}, base, { proxyToken: '' }), messages: [{ role: 'user', content: 'hi' }] }), /代理口令/);
-    assert.equal(calls.length, 1);
-    // 口令错误：错误信息可读，并经 friendlyAiError 翻译后带操作指引
-    let badErr = '';
-    try { await llm.chat({ settings: Object.assign({}, base, { proxyToken: 'BAD' }), messages: [{ role: 'user', content: 'hi' }] }); } catch (e) { badErr = e.message; }
-    assert.ok(badErr.includes('代理口令') && badErr.includes('小程序API'), badErr);
-    assert.ok(query.friendlyAiError(new Error(badErr)).includes('云端代理口令'));
+    assert.equal(llm.canVision(base), false);
+    await assert.rejects(() => llm.chat({ settings: base, messages: [{ role: 'user', content: 'hi' }] }), /API Key/);
+    assert.equal(calls.length, 0, '旧 cloudProxy 不应再调用 medAi 代理');
+    assert.equal(reqs, 0);
+    const res = await llm.chat({ settings: Object.assign({}, base, { apiKey: 'sk-direct' }), messages: [{ role: 'user', content: 'hi' }], maxTokens: 120 });
+    assert.equal(res.content, 'ok-direct');
+    assert.equal(reqs, 1, '应直连服务商');
+    assert.equal(calls.length, 0);
   } finally {
-    if (orig) wx.cloud.callFunction = orig; else delete wx.cloud.callFunction;
+    if (origCloud) wx.cloud.callFunction = origCloud; else delete wx.cloud.callFunction;
+    wx.request = origReq;
   }
 });
 const llmCore = (await import('../src/core/utils/llm.js')).default;
@@ -515,7 +519,7 @@ check('literature 服务：检索缓存 / 中文标题缓存 / 自动刷新判�
   assert.equal(litSvc.canTranslate({ apiKey: '' }), false);
   assert.equal(litSvc.canTranslate({ apiKey: 'sk-x' }), true);
   assert.equal(litSvc.canTranslate({ apiKey: '', cloudProxy: true }), false);
-  assert.equal(litSvc.canTranslate({ apiKey: '', cloudProxy: true, proxyToken: 'pw-1' }), true);
+  assert.equal(litSvc.canTranslate({ apiKey: '', cloudProxy: true, proxyToken: 'pw-1' }), false);
 });
 await checkAsync('literature 服务：中文关键词自动转英文检索式（避免 PubMed 忽略中文返回无关文献）', async () => {
   const en = await litSvc.resolveSearchQuery('diabetes', {});

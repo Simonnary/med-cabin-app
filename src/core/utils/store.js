@@ -269,7 +269,7 @@ function clearQA(scopeDocId) {
 }
 
 // ---------- 设置 ----------
-// 结构：{ provider, model, baseUrl, apiKey, cloudProxy, proxyToken, keys: { zhipu, deepseek, custom } }
+// 结构：{ provider, model, baseUrl, apiKey, keys: { zhipu, deepseek, custom } }（cloudProxy / proxyToken 为已下线云端代理的兼容字段，新配置恒为 false / 空）
 const DEFAULT_SETTINGS = {
   provider: 'ark',
   model: 'doubao-seed-evolving',

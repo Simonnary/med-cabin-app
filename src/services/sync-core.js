@@ -58,6 +58,7 @@ export function isCredBlob(b) {
 }
 
 // 规范化加密载荷（固定字段、keys 按字母序），保证哈希稳定且不含额外字段
+// 说明：cloudProxy / proxyToken 为已下线云端代理的兼容字段，保留在 api_creds 载荷以保证新旧客户端互通；新客户端恒为 false / 空。
 export function canonicalSecrets(sec) {
   const s = sec && typeof sec === 'object' ? sec : {};
   const cleanKeys = {};

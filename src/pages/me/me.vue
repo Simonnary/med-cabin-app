@@ -167,10 +167,9 @@ function refresh() {
   engineLabel.value = llm.providerLabel(settings);
   modelLabel.value = llm.resolveModel(settings);
   hasKey.value = query.hasApiKey(settings);
-  const proxyReady = !!(settings.cloudProxy && String(settings.proxyToken || '').trim());
   const ownKey = !!(settings.apiKey && String(settings.apiKey).trim());
   const guestFree = llm.isGuestFreeActive(settings);
-  keyState.value = proxyReady ? '云端代理已配置（代理口令）' : (ownKey ? 'API Key 已配置' : (guestFree ? '游客免费通道（智谱 GLM，作者提供）' : '未配置 AI 模型'));
+  keyState.value = ownKey ? 'API Key 已配置' : (guestFree ? '游客免费通道（智谱 GLM，作者提供）' : '未配置 AI 模型');
 }
 
 function goSettings() { uni.navigateTo({ url: '/pages/settings/settings' }); }
@@ -181,7 +180,7 @@ function goQuiz() { uni.navigateTo({ url: '/pages/quiz/quiz' }); }
 function showAbout() {
   uni.showModal({
     title: '关于 MED小屋',
-    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏在游客模式下只保存在本机，登录邮箱账号后会在网页 / 电脑 / 安卓之间同步（API 配置可在设置页设置同步密码后经 AES-256-GCM 端到端加密跨设备同步，云端只存密文）。AI 回答由你在「设置」中选择的大模型服务生成（自备 API Key 直连，或开启「云端代理」并填写代理口令由云端代调），引用原文一律使用原文件对应页的直接截图或原文片段。',
+    content: '云端教材 59 本（约 9.6 万个原文片段）通过云函数按需检索，不需要下载到本机；你上传的资料、问答记录、刷题错题与收藏在游客模式下只保存在本机，登录邮箱账号后会在网页 / 电脑 / 安卓之间同步（API 配置可在设置页设置同步密码后经 AES-256-GCM 端到端加密跨设备同步，云端只存密文）。AI 回答由你在「设置」中选择的大模型服务生成（自备 API Key 直连；游客模式选择智谱免费模型且 Key 留空时使用作者提供的云端免费通道），引用原文一律使用原文件对应页的直接截图或原文片段。',
     showCancel: false,
     confirmText: '知道了',
   });

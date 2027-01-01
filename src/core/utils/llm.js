@@ -34,15 +34,14 @@ const PROVIDERS = [
     consoleUrl: 'https://console.volcengine.com/ark',
     domain: 'https://ark.cn-beijing.volces.com',
     models: [
-      { id: 'doubao-seed-evolving', name: 'Doubao Seed Evolving', desc: '已开通 · 文本/图片 · 1M 上下文 · 支持直连与云端代理' },
+      { id: 'doubao-seed-evolving', name: 'Doubao Seed Evolving', desc: '已开通 · 文本/图片 · 1M 上下文' },
     ],
     visionModel: 'doubao-seed-evolving',
     guide: [
       '① 打开火山方舟控制台 https://console.volcengine.com/ark 注册登录并完成实名认证；',
       '② 在控制台「开通管理 / 模型」确认要用的模型（如 doubao-seed-evolving）已开通；',
       '③ 进入「API Key 管理」创建 API Key 并复制；',
-      '④ 回到本页把 Key 粘贴到「API Key」输入框，点「保存」→「测试连接」；',
-      '⑤ 不想自备 Key：可开启下方「云端代理」并填写作者提供的代理口令（关注作者公众号发送「小程序API」获取），由云端使用已配置的豆包模型代调。',
+      '④ 回到本页把 Key 粘贴到「API Key」输入框，点「保存」→「测试连接」。',
     ],
   },
   {
@@ -165,8 +164,7 @@ function endpoint(settings) {
 function canVision(settings) {
   if (!settings) return false;
   const p = getProvider(settings.provider);
-  const proxyReady = !!(settings.cloudProxy && String(settings.proxyToken || '').trim());
-  if (p.id === 'ark') return !!(proxyReady || (settings.apiKey && String(settings.apiKey).trim()));
+  if (p.id === 'ark') return !!(settings.apiKey && String(settings.apiKey).trim());
   if (p.id === 'zhipu') {
     if (isGuestFreeActive(settings)) return true; // 游客免费通道包含视觉模型 glm-4.6v-flash
     return !!(settings.apiKey && String(settings.apiKey).trim());
@@ -198,68 +196,6 @@ function networkError(err, url) {
     return '请求域名未配置：请在小程序后台把 https://' + host + ' 加入 request 合法域名（开发工具中可勾选「不校验合法域名」）';
   }
   return '网络请求失败，请检查网络连接后重试';
-}
-
-// 通过云函数 medAi 代理调用：云端 Key 留在云函数环境变量，本机不暴露密钥；
-// 匿名调用必须携带代理口令（settings.proxyToken，由作者通过公众号发放）。
-function chatViaCloud(options) {
-  const settings = options.settings || {};
-  const provider = getProvider(settings.provider);
-  const model = options.model || resolveModel(settings);
-  const proxyToken = String(settings.proxyToken || '').trim();
-  return new Promise(function (resolve, reject) {
-    if (!wx.cloud || !wx.cloud.callFunction) {
-      reject(new Error('当前环境不支持云函数调用'));
-      return;
-    }
-    if (!proxyToken) {
-      reject(new Error('尚未填写云端代理口令：请到「我的 → 设置 → AI 模型设置」开启「云端代理」并填写口令（关注公众号并发送「小程序API」可获取）'));
-      return;
-    }
-    wx.cloud.callFunction({
-      name: 'medAi',
-      data: {
-        action: 'chat',
-        provider: provider.id,
-        model: model,
-        messages: options.messages,
-        proxyToken: proxyToken,
-        apiKey: String(settings.apiKey || '').trim(),
-        baseUrl: provider.custom ? resolveBaseUrl(settings) : '',
-        maxTokens: options.maxTokens,
-        temperature: options.temperature,
-        json: options.json,
-        timeout: options.timeout,
-      },
-      success: function (res) {
-        const r = res && res.result;
-        if (r && r.ok && typeof r.content === 'string') {
-          resolve({
-            content: r.content,
-            usage: r.usage || null,
-            model: r.model || model,
-            engine: r.engine || providerLabel(settings),
-          });
-        } else {
-          const err = new Error((r && r.error) || '云函数返回异常，请检查 medAi 部署状态');
-          if (r && r.code) err.code = r.code;
-          reject(err);
-        }
-      },
-      fail: function (err) {
-        const msg = (err && err.errMsg) || '请检查云开发环境与 medAi 部署';
-        const isTimeout = msg.indexOf('TIME_LIMIT_EXCEEDED') >= 0 || msg.indexOf('TIMEOUT') >= 0 || msg.indexOf('超时') >= 0;
-        if (isTimeout && String(settings.apiKey || '').trim()) {
-          // 云端代理超时且本机有 Key 时自动回退到直连
-          chatDirect(options).then(resolve, reject);
-        } else if (isTimeout) {
-          reject(new Error('云端代理响应超时：请稍后重试，或在设置中关闭「云端代理」改用本机 API Key 直连'));
-        } else {
-          reject(new Error('云函数调用失败：' + msg));
-        }
-      },
-    });
-  });
 }
 
 // 通过微信官方 wx.cloud.extend.AI 调用成长计划免费额度（无需 API Key，不走 HTTP 合法域名）
@@ -378,9 +314,6 @@ function chat(options) {
   }
   if (isGuestFreeActive(settings)) {
     return chatViaGuestCloud(options);
-  }
-  if (settings.cloudProxy && wx.cloud) {
-    return chatViaCloud(options);
   }
   return chatDirect(options);
 }

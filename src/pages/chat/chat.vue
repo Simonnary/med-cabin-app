@@ -21,7 +21,7 @@
       <view class="welcome-sub">已接入 59 本云端医学教材（约 9.6 万个原文片段）与你的个人资料库，回答会附上<text class="strong">原文件对应页的直接截图</text>。</view>
       <view v-if="!hasKey" class="need-key" @click="goSettings">
         <view class="need-key-title">还没有配置 AI 模型 · 点这里去设置 →</view>
-        <view class="need-key-sub">两种用法任选其一：① 在「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱并粘贴自己的 API Key；② 开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」获取）。刷题、教材知识库、文献速递不需要 AI 配置。</view>
+        <view class="need-key-sub">两种用法任选其一：① 在「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱并粘贴自己的 API Key；② 游客模式选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且 API Key 留空，使用作者提供的云端免费额度。刷题、教材知识库、文献速递不需要 AI 配置。</view>
       </view>
       <view class="sugs">
         <view class="sug" v-for="s in suggestions" :key="s" @click="askSuggestion(s)">{{ s }}</view>
@@ -292,7 +292,7 @@ function needSettingsFor(msg) {
 function promptKey() {
   uni.showModal({
     title: '还没有配置 AI 模型',
-    content: '知识库问答需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择服务商并填写你自己的 API Key（火山方舟豆包 / DeepSeek / 智谱 GLM 均可），或开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」获取）。刷题、教材知识库、文献速递不需要 AI 配置。',
+    content: '知识库问答需要调用大模型。请到「我的 → 设置 → AI 模型设置」选择服务商并填写你自己的 API Key（火山方舟豆包 / DeepSeek / 智谱 GLM 均可）；游客模式也可选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且 Key 留空，直接使用作者提供的云端免费额度。刷题、教材知识库、文献速递不需要 AI 配置。',
     confirmText: '去设置',
     success: (res) => { if (res.confirm) goSettings(); },
   });

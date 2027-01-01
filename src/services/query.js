@@ -47,20 +47,14 @@ export function localScopeChunks(scopeDocId) {
   }));
 }
 
-// APP 端支持两种 AI 配置：
+// APP 端支持两种 AI 配置（「云端代理」已下线）：
 //   1) 用户自备 API Key 直连（火山方舟 / DeepSeek / 智谱）；
-//   2) 开启「云端代理」并填写代理口令（settings.cloudProxy && settings.proxyToken），
-//      由云函数 medAi 用云端模型代调，口令通过关注作者公众号并发送「小程序API」获取。
-export function hasProxyPasscode(settings) {
-  return !!(settings && settings.cloudProxy && String(settings.proxyToken || '').trim());
-}
-
+//   2) 游客模式选择智谱免费模型（GLM-4.7-Flash / GLM-4.6V-Flash）且 Key 留空时走 medAi 游客免费通道。
 export function hasApiKey(settings) {
   if (!settings) return false;
   if (settings.apiKey && String(settings.apiKey).trim()) return true;
-  // 游客模式选择智谱免费模型且未填自己的 Key：默认走作者提供的云端免费通道
   if (llm.isGuestFreeActive(settings)) return true;
-  return settings.provider !== 'cloudbase' && hasProxyPasscode(settings);
+  return false;
 }
 
 // 把大模型调用失败翻译成 APP 用户能照着做的提示
@@ -69,17 +63,17 @@ export function friendlyAiError(err) {
   if (/GUEST_FREE|免费通道/.test(msg)) {
     return msg; // 云端免费通道已返回可照做的中文提示
   }
-  if (/代理口令|BAD_PASSCODE|PROXY_DISABLED/.test(msg)) {
-    return '云端代理口令不正确或未填写：请到「我的 → 设置 → AI 模型设置 → 云端代理」填写口令（关注公众号并发送「小程序API」可获取口令），或关闭「云端代理」改用自己的 API Key 直连';
+  if (/代理口令|BAD_PASSCODE|PROXY_DISABLED|PROXY_OFFLINE|云端代理/.test(msg)) {
+    return '云端代理功能已下线：请到「我的 → 设置 → AI 模型设置」填写自己的 API Key 直连，或游客模式选择智谱免费模型使用云端免费通道';
   }
   if (/云开发 AI|微信基础库|wx\.cloud\.extend|成长计划/.test(msg)) {
-    return '当前端不支持微信「成长计划」免 Key 模型：请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱，填入自己的 API Key，或开启「云端代理」并填写代理口令';
+    return '当前端不支持微信「成长计划」免 Key 模型：请到「我的 → 设置 → AI 模型设置」选择火山方舟 / DeepSeek / 智谱，填入自己的 API Key';
   }
   if (/填写 API Key|API Key/.test(msg) && /设置|我的/.test(msg)) {
-    return '还没有配置大模型：请到「我的 → 设置 → AI 模型设置」填入自己的 API Key，或开启「云端代理」并填写代理口令（关注公众号并发送「小程序API」可获取）';
+    return '还没有配置大模型：请到「我的 → 设置 → AI 模型设置」填写自己的 API Key（游客模式也可选择智谱免费模型直接使用云端免费通道）';
   }
   if (/云函数/.test(msg)) {
-    return '云端代理暂时不可用：请到「我的 → 设置 → AI 模型设置」检查「云端代理」与代理口令（关注公众号并发送「小程序API」可获取），或关闭「云端代理」改用自己的 API Key 直连';
+    return '云端免费通道暂时不可用：请稍后重试，或在「我的 → 设置 → AI 模型设置」填写自己的 API Key';
   }
   return msg || '请求失败，请稍后重试';
 }
