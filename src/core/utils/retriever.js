@@ -57,6 +57,34 @@ function tokenize(text) {
   return tokens;
 }
 
+// 短词兜底：如「再生」因含停用字「再」被 tokenize 过滤为空，此时保留原始二元词用于召回
+function tokenizeFallback(text) {
+  const tokens = [];
+  const s = normalize(text);
+  const cjkRe = /[\u4e00-\u9fff]+/g;
+  let m;
+  while ((m = cjkRe.exec(s))) {
+    const run = m[0];
+    if (run.length === 1) tokens.push(run);
+    else for (let i = 0; i < run.length - 1; i++) tokens.push(run.slice(i, i + 2));
+  }
+  const wordRe = /[a-z0-9]+(?:[.+\-][a-z0-9]+)*/g;
+  while ((m = wordRe.exec(s))) tokens.push(m[0]);
+  return tokens;
+}
+
+function countOccurrencesRaw(raw, t) {
+  let count = 0;
+  let pos = 0;
+  while (pos <= raw.length - t.length) {
+    const idx = raw.indexOf(t, pos);
+    if (idx < 0) break;
+    count++;
+    pos = idx + t.length;
+  }
+  return count;
+}
+
 function countMap(tokens) {
   const map = {};
   for (let i = 0; i < tokens.length; i++) {
@@ -66,7 +94,7 @@ function countMap(tokens) {
 }
 
 // 问法虚词 / 设问词：从问句中剥掉后剩下的才是「主关键词」（如「酮症酸中毒的临床表现」→「酮症酸中毒」）
-const QUESTION_FILLERS = /(临床表现|辅助检查|实验室检查|鉴别诊断|诊断标准|诊断|治疗原则|治疗|处理原则|处理|防治|原则|方法|方案|要点|病因|发病机制|病理生理|机制|并发症|预防|预后|检查|表现|标准|分级|分型|分类|分期|指南|用药|护理|禁忌证|适应证|指征|有哪些|是什么|什么是|有什么|怎么样|怎么办|怎么|怎样|如何|为什么|请问|一下|主要|常见|的|了|吗|呢)/g;
+const QUESTION_FILLERS = /(概述|总论|导论|概论|小结|绪论|临床表现|辅助检查|实验室检查|鉴别诊断|诊断标准|诊断|治疗原则|治疗|处理原则|处理|防治|原则|方法|方案|要点|病因|发病机制|病理生理|机制|并发症|预防|预后|检查|表现|标准|分级|分型|分类|分期|指南|用药|护理|禁忌证|适应证|指征|有哪些|是什么|什么是|有什么|怎么样|怎么办|怎么|怎样|如何|为什么|请问|一下|主要|常见|的|了|吗|呢)/g;
 
 function stripFillers(text) {
   return compactText(text).replace(QUESTION_FILLERS, '');
@@ -187,17 +215,24 @@ function matchSections(query, sections, aliases) {
   if (!variants.length) return [];
 
   const anchors = [];
+  const qCompact = compactText(query);
+  const genericSections = [];
   for (let i = 0; i < sections.length; i++) {
     const sec = sections[i] || {};
     const core = compactText(sec.core || '');
-    if (core.length < 2 || GENERIC_CORES[core]) continue;
-    // 章节名本身若只是「临床表现」「诊断标准」「治疗原则」这类问法虚词（去虚词后为空），不能当锚点，
-    // 否则任何带「…的临床表现」的问题都会误命中各书的「临床表现」小节
-    const coreKey = stripFillers(core);
-    if (coreKey.length < 2) continue;
+    if (core.length < 2) continue;
     const start = parseInt(sec.startPage, 10) || 0;
     const end = parseInt(sec.endPage, 10) || start;
     if (start < 1 || end < start) continue;
+    const coreKey = stripFillers(core);
+    const isGeneric = !!GENERIC_CORES[core] || coreKey.length < 2;
+    if (isGeneric) {
+      // 泛化小节（如「临床表现」「概述」）：仅当问题里出现该小节名时记录，供后续在同一本已命中的章节范围内收窄到小节页码
+      if (qCompact.indexOf(core) >= 0) {
+        genericSections.push({ section: sec, docId: sec.docId || '', core: coreKey || core, startPage: start, endPage: Math.min(end, 100000) });
+      }
+      continue;
+    }
     const lv = Math.max(1, parseInt(sec.level, 10) || 2);
     let weight = 0;
     for (let v = 0; v < variants.length; v++) {
@@ -242,6 +277,36 @@ function matchSections(query, sections, aliases) {
       }
     }
     if (!contained) kept.push(a);
+  }
+  // 泛化小节收窄：问题含「临床表现/概述/病因」等小节名，且同书已命中包含它的章级锚点时，
+  // 将锚点收窄到该小节页码范围，避免章节内其它页片段挤占「X 的临床表现」类问题的召回
+  const refinedChildren = [];
+  for (let gi = 0; gi < genericSections.length; gi++) {
+    const g = genericSections[gi];
+    const parent = kept.find(function (a) {
+      return a.docId === g.docId && g.startPage >= a.startPage && g.endPage <= a.endPage &&
+        (g.startPage > a.startPage || g.endPage < a.endPage);
+    });
+    if (!parent) continue;
+    if (refinedChildren.some(function (x) { return x.docId === g.docId && x.startPage === g.startPage && x.endPage === g.endPage && x.core === g.core; })) continue;
+    refinedChildren.push({
+      section: g.section,
+      docId: g.docId,
+      core: g.core,
+      startPage: g.startPage,
+      endPage: g.endPage,
+      weight: Math.min(1.6, parent.weight + 0.25),
+    });
+  }
+  if (refinedChildren.length) {
+    for (let ki = kept.length - 1; ki >= 0; ki--) {
+      const a = kept[ki];
+      if (refinedChildren.some(function (g) {
+        return g.docId === a.docId && g.startPage >= a.startPage && g.endPage <= a.endPage &&
+          (g.startPage > a.startPage || g.endPage < a.endPage);
+      })) kept.splice(ki, 1);
+    }
+    for (let gi = 0; gi < refinedChildren.length; gi++) kept.push(refinedChildren[gi]);
   }
   // 按教材轮转挑锚点（每本先取最强 1 个，再补各书第 2 个…），最多 8 个
   const picked = [];
@@ -289,7 +354,8 @@ function anchorForChunk(chunk, anchors) {
 // opts.sections 可选：云端教材目录章节 [{ docId, core, level, startPage, endPage }]
 function rank(query, chunks, opts) {
   const topK = (opts && opts.topK) || 6;
-  const qTokens = tokenize(query);
+  let qTokens = tokenize(query);
+  if (!qTokens.length && compactText(query).length >= 2) qTokens = tokenizeFallback(query);
   if (!qTokens.length || !chunks.length) return [];
   const qSet = {};
   for (let i = 0; i < qTokens.length; i++) qSet[qTokens[i]] = true;
@@ -341,6 +407,13 @@ function rank(query, chunks, opts) {
     }
     if (!maybe) continue;
     const map = countMap(tokenize(raw));
+    for (let k = 0; k < allUnique.length; k++) {
+      const t = allUnique[k];
+      if (!map[t]) {
+        const cnt = countOccurrencesRaw(raw, t);
+        if (cnt) map[t] = cnt;
+      }
+    }
     const hitMap = {};
     let any = false;
     for (let k = 0; k < allUnique.length; k++) {
