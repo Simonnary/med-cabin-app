@@ -618,9 +618,13 @@ check('insertFlow → 开始计时 → 完成自动下一步 → removeFlow', ()
   const items = schedule.listDayView(day);
   assert.equal(items.length, tpl.steps.length);
   assert.equal(items[0].status, 'pending');
+  assert.ok(items[0].updatedAt > 0, 'insertFlow 应写入 updatedAt');
   const started = schedule.saveTimer({ date: day, itemId: items[0].id, flowKey: items[0].flowKey, stepIndex: 0, name: items[0].name, flowTitle: items[0].flowTitle, seconds: items[0].seconds, remainingSec: items[0].seconds, running: true, dueAt: Date.now() + items[0].seconds * 1000 });
   assert.equal(started.ok, true);
   schedule.updateItem(day, items[0].id, { status: 'running' });
+  const startedItem = schedule.listDay(day)[0];
+  assert.ok(startedItem.updatedAt > 0, 'updateItem 应刷新 updatedAt');
+  assert.equal(startedItem.status, 'running');
   const done = schedule.completeStep(day, items[0].id);
   assert.equal(done.ok, true);
   assert.ok(done.next, '应自动开始下一步计时');
@@ -635,8 +639,22 @@ check('自定义流程卡片保存 / 读取 / 删除', () => {
   assert.equal(r.ok, true);
   const found = schedule.getTemplate('sop_test_custom');
   assert.ok(found && found.custom);
+  assert.ok(found.updatedAt > 0, '自定义流程卡片应写入 updatedAt');
   schedule.deleteCustomTemplate('sop_test_custom');
   assert.equal(schedule.getTemplate('sop_test_custom'), null);
+});
+check('日程设置 setSettings 刷新 updatedAt，读取保留布尔默认值', () => {
+  wx.removeStorageSync('med_schedule_settings_v1');
+  const before = schedule.getSettings();
+  assert.equal(before.remind, true);
+  const r = schedule.setSettings({ remind: false, vibrate: false });
+  assert.equal(r.ok, true);
+  const saved = schedule.getSettings();
+  assert.equal(saved.remind, false);
+  assert.equal(saved.vibrate, false);
+  assert.equal(saved.autoNext, true);
+  assert.ok(saved.updatedAt > 0, 'setSettings 应写入 updatedAt');
+  wx.removeStorageSync('med_schedule_settings_v1');
 });
 await checkAsync('底部 tabBar 为四模块（知识库/实验/文献速递/我的）且图标齐全', async () => {
   const fs = await import('node:fs');
@@ -1165,6 +1183,72 @@ check('mergeAll：资料/片段/问答/错题收藏/战绩/笔记/反馈/设置 
   assert.equal(r.records.quiz_stats.totalAnswered, 12);
 });
 
+check('mergeAll：实验日程三模块（自建卡片/每日步骤/日程设置）合并 + 删除墓碑', () => {
+  const localTplNew = { id: 'tpl_l1', title: '本地新卡片', category: '自定义', summary: '', caution: '', steps: [{ name: '取样', detail: '', minutes: 5 }], custom: true, updatedAt: 2000 };
+  const localTplTie = { id: 'tpl_tie', title: '本地平局', steps: [{ name: '一步', minutes: 2 }], updatedAt: 500 };
+  const remoteTplOld = { id: 'tpl_l1', title: '远端旧卡片', steps: [{ name: '旧', minutes: 1 }], updatedAt: 1000 };
+  const remoteTpl = { id: 'tpl_r1', title: '远端卡片', steps: [{ name: '离心', minutes: 10 }], updatedAt: 1500 };
+  const remoteTplGone = { id: 'tpl_gone', title: '已删卡片', steps: [{ name: '删', minutes: 1 }], updatedAt: 400 };
+  const remoteTplTie = { id: 'tpl_tie', title: '远端平局', steps: [{ name: '两步', minutes: 3 }], updatedAt: 500 };
+  const localStepNew = { id: 'st_same', date: '2026-12-30', flowKey: 'f1', flowId: '', flowTitle: '本地流程', stepIndex: 0, name: '本地新步骤', detail: '', minutes: 6, seconds: 360, startMin: 540, endMin: 546, startClock: '09:00', endClock: '09:06', status: 'done', usedSec: 300, updatedAt: 3000 };
+  const remoteStepOld = { id: 'st_same', date: '2026-12-30', flowKey: 'f1', flowTitle: '本地流程', stepIndex: 0, name: '远端旧步骤', minutes: 5, seconds: 300, startMin: 540, status: 'pending', updatedAt: 800 };
+  const localStepOther = { id: 'st_local', date: '2026-12-31', flowKey: 'f2', flowTitle: '另一流程', stepIndex: 0, name: '本地另一个步骤', minutes: 4, seconds: 240, startMin: 480, status: 'pending', updatedAt: 1200 };
+  const remoteStep = { id: 'st_remote', date: '2026-12-29', flowKey: 'f3', flowTitle: '远端流程', stepIndex: 1, name: '远端步骤', minutes: 8, seconds: 480, startMin: 600, status: 'running', usedSec: 60, updatedAt: 1300 };
+  const remoteStepGone = { id: 'st_gone', date: '2026-12-29', flowKey: 'f3', flowTitle: '远端流程', stepIndex: 0, name: '已删步骤', minutes: 5, seconds: 300, startMin: 540, status: 'pending', updatedAt: 400 };
+  const local = {
+    scheduleCustom: [localTplNew, localTplTie],
+    scheduleDays: { '2026-12-30': [localStepNew], '2026-12-31': [localStepOther] },
+    scheduleSettings: { remind: true, autoNext: true, vibrate: true, updatedAt: 1000 },
+    tombstones: { docs: {}, wrong: {}, fav: {}, qaClearedAt: 0, scheduleCustom: { tpl_gone: 900 }, scheduleDays: { st_gone: 900 } },
+  };
+  const remote = {
+    schedule_custom: { items: [remoteTplOld, remoteTplTie, remoteTpl, remoteTplGone], deleted: {} },
+    schedule_days: { days: { '2026-12-29': [remoteStep, remoteStepGone], '2026-12-30': [remoteStepOld] }, deleted: {} },
+    schedule_settings: { remind: false, autoNext: true, vibrate: false, updatedAt: 2000 },
+  };
+  const r = syncCore.mergeAll(local, remote, 5000);
+  const m = r.merged;
+  // 自建卡片：本地较新胜出、平局保留本地、墓碑删除远端旧条目；按 updatedAt 倒序
+  assert.deepEqual(m.scheduleCustom.map((t) => t.id), ['tpl_l1', 'tpl_r1', 'tpl_tie']);
+  assert.equal(m.scheduleCustom[0].title, '本地新卡片');
+  assert.equal(m.scheduleCustom.find((t) => t.id === 'tpl_tie').title, '本地平局');
+  assert.equal(m.tombstones.scheduleCustom.tpl_gone, 900);
+  // 每日步骤：同 id updatedAt 新者胜出，墓碑删除，按日期与 startMin 排序
+  assert.deepEqual(Object.keys(m.scheduleDays), ['2026-12-29', '2026-12-30', '2026-12-31']);
+  assert.equal(m.scheduleDays['2026-12-30'].length, 1);
+  assert.equal(m.scheduleDays['2026-12-30'][0].name, '本地新步骤');
+  assert.equal(m.scheduleDays['2026-12-30'][0].status, 'done');
+  assert.deepEqual(m.scheduleDays['2026-12-29'].map((s) => s.id), ['st_remote']);
+  assert.equal(m.scheduleDays['2026-12-31'][0].id, 'st_local');
+  assert.equal(m.tombstones.scheduleDays.st_gone, 900);
+  // 日程设置：updatedAt 较新的远端胜出
+  assert.equal(m.scheduleSettings.remind, false);
+  assert.equal(m.scheduleSettings.vibrate, false);
+  assert.equal(m.scheduleSettings.updatedAt, 2000);
+  // 上传记录：三个模块都带合并结果与墓碑
+  assert.deepEqual(r.records.schedule_custom.items.map((t) => t.id), ['tpl_l1', 'tpl_r1', 'tpl_tie']);
+  assert.equal(r.records.schedule_custom.deleted.tpl_gone, 900);
+  assert.equal(r.records.schedule_days.days['2026-12-30'][0].id, 'st_same');
+  assert.equal(r.records.schedule_days.deleted.st_gone, 900);
+  assert.equal(r.records.schedule_settings.remind, false);
+  // localKeysOf / detectLocalDeletions 针对日程 id 推断删除
+  const keys = syncCore.localKeysOf({ scheduleCustom: [localTplNew], scheduleDays: { '2026-12-31': [localStepOther] } });
+  assert.deepEqual(keys.scheduleCustom, ['tpl_l1']);
+  assert.deepEqual(keys.scheduleDays, ['st_local']);
+  const tomb = syncCore.detectLocalDeletions(
+    { scheduleCustom: ['tpl_l1'], scheduleDays: ['st_local'] },
+    { scheduleCustom: ['tpl_l1', 'tpl_removed'], scheduleDays: ['st_local', 'st_removed'] },
+    {}, 777
+  );
+  assert.equal(tomb.scheduleCustom.tpl_removed, 777);
+  assert.equal(tomb.scheduleDays.st_removed, 777);
+  // 无任何日程数据（也无墓碑）时不上传空模块
+  const empty = syncCore.mergeAll({}, {}, 6000);
+  assert.equal(empty.records.schedule_custom, undefined);
+  assert.equal(empty.records.schedule_days, undefined);
+  assert.equal(empty.records.schedule_settings, undefined);
+});
+
 check('mergeAll：清空问答墓碑 clearedAt 会过滤旧问答，新问答保留', () => {
   const r = syncCore.mergeAll(
     { qa: [{ id: 'qNew', question: '新问', createdAt: 2000 }], tombstones: { qaClearedAt: 1500 } },
@@ -1174,6 +1258,20 @@ check('mergeAll：清空问答墓碑 clearedAt 会过滤旧问答，新问答保
   assert.deepEqual(r.merged.qa.map((q) => q.id), ['qNew2', 'qNew']);
   assert.equal(r.merged.tombstones.qaClearedAt, 1500);
   assert.equal(r.records.qa.clearedAt, 1500);
+});
+
+await checkAsync('APP 同步服务接线：日程三键纳入 sync 同步范围并进入数据签名', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const syncSrc = fs.readFileSync(path.join(root, 'services', 'sync.js'), 'utf8');
+  const coreSrc = fs.readFileSync(path.join(root, 'services', 'sync-core.js'), 'utf8');
+  assert.ok(syncSrc.includes('KEYS.scheduleCustom') && syncSrc.includes('KEYS.scheduleDays') && syncSrc.includes('KEYS.scheduleSettings'));
+  assert.ok(syncSrc.includes('scheduleCustom: arr(') && syncSrc.includes('scheduleSettings: obj('));
+  assert.ok(syncSrc.includes('sc: scheduleCustom.map') && syncSrc.includes('sd: Object.keys(scheduleDays)') && syncSrc.includes('ss: [schSet.remind'));
+  assert.ok(coreSrc.includes("scheduleCustom: 'med_schedule_custom_v1'") && coreSrc.includes("scheduleDays: 'med_schedule_days_v1'") && coreSrc.includes("scheduleSettings: 'med_schedule_settings_v1'"));
+  assert.ok(coreSrc.includes('KEYS.scheduleCustom, KEYS.scheduleDays, KEYS.scheduleSettings'));
 });
 
 check('deepEqual 忽略对象键顺序、区分类型', () => {

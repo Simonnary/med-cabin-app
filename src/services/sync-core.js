@@ -1,5 +1,5 @@
 // 账号云同步的纯逻辑（不依赖 CloudBase SDK / 网络，方便离线单测）
-// 同步范围：我的资料库（元数据 + 解析文字片段）、问答历史、刷题错题/收藏/战绩、每日笔记、问答反馈、非敏感设置。
+// 同步范围：我的资料库（元数据 + 解析文字片段）、问答历史、刷题错题/收藏/战绩、每日笔记、问答反馈、非敏感设置、实验日程三模块。
 // 不同步：API Key、代理口令、EasyScholar Key 等密钥；资料原文件（PDF/图片）与页图缓存。
 import fflate from '../core/utils/vendor/fflate.js';
 
@@ -12,6 +12,9 @@ export const KEYS = {
   journal: 'med_journal_v1',
   feedback: 'med_feedback_v1',
   settings: 'med_settings_v1',
+  scheduleCustom: 'med_schedule_custom_v1',
+  scheduleDays: 'med_schedule_days_v1',
+  scheduleSettings: 'med_schedule_settings_v1',
   tombstones: 'med_sync_tombstones_v1',
   state: 'med_sync_state_v1',
 };
@@ -19,6 +22,7 @@ export const KEYS = {
 // 这些键变化时触发自动上传（墓碑/同步状态键不触发，避免循环）
 export const SYNCED_KEYS = [
   KEYS.docs, KEYS.qa, KEYS.wrong, KEYS.fav, KEYS.stats, KEYS.journal, KEYS.feedback, KEYS.settings,
+  KEYS.scheduleCustom, KEYS.scheduleDays, KEYS.scheduleSettings,
 ];
 
 export const LIMITS = { qa: 60, wrong: 200, fav: 300, feedback: 200 };
@@ -160,7 +164,7 @@ export function decideCredsAction(input) {
 }
 
 export function emptyTombstones() {
-  return { docs: {}, wrong: {}, fav: {}, qaClearedAt: 0 };
+  return { docs: {}, wrong: {}, fav: {}, qaClearedAt: 0, scheduleCustom: {}, scheduleDays: {} };
 }
 
 export function normalizeTombstones(t) {
@@ -170,6 +174,8 @@ export function normalizeTombstones(t) {
     wrong: Object.assign({}, src.wrong || {}),
     fav: Object.assign({}, src.fav || {}),
     qaClearedAt: Number(src.qaClearedAt) || 0,
+    scheduleCustom: normalizeScheduleDeleted(src.scheduleCustom),
+    scheduleDays: normalizeScheduleDeleted(src.scheduleDays),
   };
 }
 
@@ -239,6 +245,8 @@ export function localKeysOf(data) {
     docs: (d.docs || []).map((x) => x && x.id).filter(Boolean),
     wrong: (d.wrong || []).map((x) => String((x && x.question) || '')).filter(Boolean),
     fav: (d.fav || []).map((x) => String((x && x.question) || '')).filter(Boolean),
+    scheduleCustom: currentScheduleCustomIds(d.scheduleCustom),
+    scheduleDays: currentScheduleDayItemIds(d.scheduleDays),
   };
 }
 
@@ -257,6 +265,8 @@ export function detectLocalDeletions(localKeys, lastKeys, tombstones, now) {
   (last.fav || []).forEach((q) => {
     if (q && (cur.fav || []).indexOf(q) < 0) t.fav[q] = Math.max(Number(t.fav[q]) || 0, ts);
   });
+  t.scheduleCustom = detectLocalIdDeletions(last.scheduleCustom, cur.scheduleCustom, t.scheduleCustom, ts);
+  t.scheduleDays = detectLocalIdDeletions(last.scheduleDays, cur.scheduleDays, t.scheduleDays, ts);
   return t;
 }
 
@@ -271,6 +281,8 @@ function mergeTombstones(a, b) {
     });
   });
   out.qaClearedAt = Math.max(x.qaClearedAt || 0, y.qaClearedAt || 0);
+  out.scheduleCustom = mergeScheduleDeleted(x.scheduleCustom, y.scheduleCustom);
+  out.scheduleDays = mergeScheduleDeleted(x.scheduleDays, y.scheduleDays);
   return out;
 }
 
@@ -373,6 +385,269 @@ function mergeSettings(localClean, remoteClean) {
   return l.provider ? l : r;
 }
 
+// ---------- 实验日程：自建流程卡片 / 每日日程 / 日程设置（与小程序 four-sync-core.js、medSync 归一化保持一致） ----------
+export const SCHEDULE_LIMITS = { customTemplates: 300, days: 366, dayItems: 200, tombstones: 1000, steps: 50 };
+export const SCHEDULE_STATUSES = ['pending', 'running', 'paused', 'done', 'overdue'];
+
+function scheduleStr(v, max) {
+  return typeof v === 'string' ? v.slice(0, max) : '';
+}
+
+function scheduleClamp(v, fallback, min, max) {
+  let n = Number(v);
+  if (!isFinite(n)) return fallback;
+  if (n < min) n = min;
+  if (n > max) n = max;
+  return n;
+}
+
+export function normalizeScheduleDeleted(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  Object.keys(src).forEach((id) => {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return;
+    const ts = Number(src[id]);
+    if (!isFinite(ts) || ts <= 0) return;
+    out[id] = Math.floor(ts);
+  });
+  const keys = Object.keys(out).sort((a, b) => (out[b] - out[a]) || (a < b ? -1 : a > b ? 1 : 0)).slice(0, SCHEDULE_LIMITS.tombstones);
+  const pruned = {};
+  keys.forEach((k) => { pruned[k] = out[k]; });
+  return pruned;
+}
+
+export function mergeScheduleDeleted(a, b) {
+  const out = {};
+  const x = normalizeScheduleDeleted(a);
+  const y = normalizeScheduleDeleted(b);
+  Object.keys(x).concat(Object.keys(y)).forEach((id) => {
+    out[id] = Math.max(Number(out[id]) || 0, Number(x[id]) || 0, Number(y[id]) || 0);
+  });
+  return normalizeScheduleDeleted(out);
+}
+
+// 上次同步后本地存在、现在本地没有的自建卡片 / 日程步骤 → 记为删除墓碑
+export function detectLocalIdDeletions(lastIds, currentIds, deleted, now) {
+  const out = mergeScheduleDeleted(deleted, {});
+  const cur = {};
+  (Array.isArray(currentIds) ? currentIds : []).forEach((id) => { if (id) cur[id] = true; });
+  const ts = Number(now) || Date.now();
+  (Array.isArray(lastIds) ? lastIds : []).forEach((id) => {
+    if (id && !cur[id]) out[id] = Math.max(Number(out[id]) || 0, ts);
+  });
+  return normalizeScheduleDeleted(out);
+}
+
+export function currentScheduleCustomIds(items) {
+  const out = [];
+  const src = Array.isArray(items) ? items : (items && Array.isArray(items.items) ? items.items : []);
+  src.forEach((it) => {
+    if (it && typeof it === 'object' && typeof it.id === 'string' && it.id) out.push(it.id);
+  });
+  return out;
+}
+
+export function currentScheduleDayItemIds(days) {
+  const out = [];
+  const raw = days && typeof days === 'object' ? days : {};
+  const src = raw.days && typeof raw.days === 'object' && !Array.isArray(raw.days) ? raw.days : raw;
+  Object.keys(src).sort().forEach((k) => {
+    (Array.isArray(src[k]) ? src[k] : []).forEach((it) => {
+      if (it && typeof it === 'object' && typeof it.id === 'string' && it.id) out.push(it.id);
+    });
+  });
+  return out;
+}
+
+export function normalizeScheduleTemplate(t) {
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
+  const id = scheduleStr(t.id, 80);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
+  const title = scheduleStr(t.title, 100).trim();
+  if (!title) return null;
+  const stepsSrc = Array.isArray(t.steps) ? t.steps.slice(0, SCHEDULE_LIMITS.steps) : [];
+  const steps = [];
+  stepsSrc.forEach((s) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return;
+    const name = scheduleStr(s.name, 100).trim();
+    if (!name) return;
+    steps.push({
+      name: name,
+      detail: scheduleStr(s.detail, 2000),
+      minutes: Math.round(scheduleClamp(s.minutes, 1, 0.5, 1440) * 10) / 10,
+    });
+  });
+  if (!steps.length) return null;
+  return {
+    id: id,
+    title: title,
+    category: scheduleStr(t.category, 40).trim() || '自定义',
+    summary: scheduleStr(t.summary, 500),
+    caution: scheduleStr(t.caution, 500),
+    steps: steps,
+    custom: true,
+    updatedAt: Number(t.updatedAt) || 0,
+  };
+}
+
+// 自建流程卡片模块：{ items: [...], deleted: { [templateId]: ts } }
+export function normalizeScheduleCustom(raw) {
+  const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const itemsSrc = Array.isArray(rec.items) ? rec.items : (Array.isArray(raw) ? raw : []);
+  const deleted = normalizeScheduleDeleted(rec.deleted);
+  const map = {};
+  itemsSrc.forEach((t) => {
+    const item = normalizeScheduleTemplate(t);
+    if (!item) return;
+    const prev = map[item.id];
+    if (!prev || item.updatedAt >= prev.updatedAt) map[item.id] = item;
+  });
+  const items = Object.keys(map).map((k) => map[k]).filter((it) => {
+    const del = Number(deleted[it.id]) || 0;
+    return !(del && del >= it.updatedAt);
+  }).sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, SCHEDULE_LIMITS.customTemplates);
+  return { items: items, deleted: deleted };
+}
+
+export function hasScheduleCustomData(raw) {
+  const rec = normalizeScheduleCustom(raw);
+  return !!(rec.items.length || Object.keys(rec.deleted).length);
+}
+
+export function mergeScheduleCustom(localItems, remoteRaw, deletedMap) {
+  const remote = normalizeScheduleCustom(remoteRaw);
+  const tomb = mergeScheduleDeleted(deletedMap, remote.deleted);
+  const map = {};
+  remote.items.forEach((t) => { map[t.id] = t; });
+  const localArr = Array.isArray(localItems) ? localItems : (localItems && Array.isArray(localItems.items) ? localItems.items : []);
+  normalizeScheduleCustom({ items: localArr, deleted: {} }).items.forEach((t) => {
+    const prev = map[t.id];
+    if (!prev || t.updatedAt >= prev.updatedAt) map[t.id] = t;
+  });
+  const items = Object.keys(map).map((k) => map[k]).filter((it) => {
+    const del = Number(tomb[it.id]) || 0;
+    return !(del && del >= it.updatedAt);
+  }).sort((a, b) => (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, SCHEDULE_LIMITS.customTemplates);
+  return { items: items, deleted: tomb };
+}
+
+export function normalizeScheduleDayItem(it, dayKey) {
+  if (!it || typeof it !== 'object' || Array.isArray(it)) return null;
+  const id = scheduleStr(it.id, 80);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
+  const stepIndex = Math.floor(scheduleClamp(it.stepIndex, 0, 0, 500));
+  const name = scheduleStr(it.name, 120).trim() || ('步骤 ' + (stepIndex + 1));
+  const mins = scheduleClamp(it.minutes, 1, 0.5, 1440);
+  let status = scheduleStr(it.status, 20);
+  if (SCHEDULE_STATUSES.indexOf(status) < 0) status = 'pending';
+  return {
+    id: id,
+    date: dayKey,
+    flowKey: scheduleStr(it.flowKey, 80),
+    flowId: scheduleStr(it.flowId, 80),
+    flowTitle: scheduleStr(it.flowTitle, 120),
+    stepIndex: stepIndex,
+    name: name,
+    detail: scheduleStr(it.detail, 2000),
+    minutes: Math.round(mins * 10) / 10,
+    seconds: Math.floor(scheduleClamp(it.seconds, Math.round(mins * 60), 0, 86400)),
+    startMin: Math.round(scheduleClamp(it.startMin, 0, 0, 1440) * 10) / 10,
+    endMin: Math.round(scheduleClamp(it.endMin, 0, 0, 1440) * 10) / 10,
+    startClock: scheduleStr(it.startClock, 20),
+    endClock: scheduleStr(it.endClock, 20),
+    status: status,
+    usedSec: Math.floor(scheduleClamp(it.usedSec, 0, 0, 86400)),
+    updatedAt: Number(it.updatedAt) || 0,
+  };
+}
+
+// 每日日程模块：{ days: { 'YYYY-MM-DD': [步骤...] }, deleted: { [itemId]: ts } }
+export function normalizeScheduleDays(raw) {
+  const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const src = rec.days && typeof rec.days === 'object' && !Array.isArray(rec.days) ? rec.days : {};
+  const deleted = normalizeScheduleDeleted(rec.deleted);
+  let keys = Object.keys(src).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+  if (keys.length > SCHEDULE_LIMITS.days) keys = keys.slice(-SCHEDULE_LIMITS.days);
+  const days = {};
+  keys.forEach((dayKey) => {
+    const arr = Array.isArray(src[dayKey]) ? src[dayKey] : [];
+    const map = {};
+    arr.forEach((it) => {
+      const n = normalizeScheduleDayItem(it, dayKey);
+      if (!n) return;
+      const del = Number(deleted[n.id]) || 0;
+      if (del && del >= n.updatedAt) return;
+      const prev = map[n.id];
+      if (!prev || n.updatedAt >= prev.updatedAt) map[n.id] = n;
+    });
+    const list = Object.keys(map).map((k) => map[k]).sort((a, b) => (a.startMin - b.startMin) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, SCHEDULE_LIMITS.dayItems);
+    if (list.length) days[dayKey] = list;
+  });
+  return { days: days, deleted: deleted };
+}
+
+export function hasScheduleDaysData(raw) {
+  const rec = normalizeScheduleDays(raw);
+  return !!(Object.keys(rec.days).length || Object.keys(rec.deleted).length);
+}
+
+export function mergeScheduleDays(localDays, remoteRaw, deletedMap) {
+  const remote = normalizeScheduleDays(remoteRaw);
+  const tomb = mergeScheduleDeleted(deletedMap, remote.deleted);
+  const rawLocal = localDays && typeof localDays === 'object' && !Array.isArray(localDays) ? localDays : {};
+  const localSrc = rawLocal.days && typeof rawLocal.days === 'object' && !Array.isArray(rawLocal.days) ? rawLocal.days : rawLocal;
+  const localRec = normalizeScheduleDays({ days: localSrc, deleted: {} });
+  const map = {};
+  Object.keys(remote.days).forEach((dk) => {
+    remote.days[dk].forEach((it) => { map[it.id] = it; });
+  });
+  Object.keys(localRec.days).forEach((dk) => {
+    localRec.days[dk].forEach((it) => {
+      const prev = map[it.id];
+      if (!prev || it.updatedAt >= prev.updatedAt) map[it.id] = it;
+    });
+  });
+  const byDay = {};
+  Object.keys(map).forEach((id) => {
+    const it = map[id];
+    const del = Number(tomb[it.id]) || 0;
+    if (del && del >= it.updatedAt) return;
+    if (!byDay[it.date]) byDay[it.date] = [];
+    byDay[it.date].push(it);
+  });
+  let dayKeys = Object.keys(byDay).sort();
+  if (dayKeys.length > SCHEDULE_LIMITS.days) dayKeys = dayKeys.slice(-SCHEDULE_LIMITS.days);
+  const days = {};
+  dayKeys.forEach((dk) => {
+    const list = byDay[dk].sort((a, b) => (a.startMin - b.startMin) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, SCHEDULE_LIMITS.dayItems);
+    if (list.length) days[dk] = list;
+  });
+  return { days: days, deleted: tomb };
+}
+
+export function normalizeScheduleSettings(raw) {
+  const s = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    remind: s.remind !== false,
+    autoNext: s.autoNext !== false,
+    vibrate: s.vibrate !== false,
+    updatedAt: Number(s.updatedAt) || 0,
+  };
+}
+
+export function hasScheduleSettingsData(raw) {
+  const s = normalizeScheduleSettings(raw);
+  return !!(s.updatedAt > 0 || !s.remind || !s.autoNext || !s.vibrate);
+}
+
+// 日程设置按 updatedAt 新者优先，相同本地优先
+export function mergeScheduleSettings(localRaw, remoteRaw) {
+  const l = normalizeScheduleSettings(localRaw);
+  if (remoteRaw === null || remoteRaw === undefined) return l;
+  const r = normalizeScheduleSettings(remoteRaw);
+  return r.updatedAt > l.updatedAt ? r : l;
+}
+
 // 远端表记录（module -> data）→ 纯对象（过滤非法）
 export function normalizeRemoteRecords(rows) {
   const out = {};
@@ -397,6 +672,8 @@ export function mergeAll(local, remoteRecords, now) {
     wrong: (remote.quiz_wrong && remote.quiz_wrong.deleted) || {},
     fav: (remote.quiz_fav && remote.quiz_fav.deleted) || {},
     qaClearedAt: Number(remote.qa && remote.qa.clearedAt) || 0,
+    scheduleCustom: (remote.schedule_custom && remote.schedule_custom.deleted) || {},
+    scheduleDays: (remote.schedule_days && remote.schedule_days.deleted) || {},
   };
   const tombstones = mergeTombstones(l.tombstones, remoteTomb);
 
@@ -429,8 +706,18 @@ export function mergeAll(local, remoteRecords, now) {
   const journal = mergeJournal(l.journal, remote.journal);
   const feedback = mergeFeedback(l.feedback, remote.feedback);
   const settings = mergeSettings(l.settings, remote.settings);
+  const mergedScheduleCustom = mergeScheduleCustom(l.scheduleCustom, remote.schedule_custom, tombstones.scheduleCustom);
+  const mergedScheduleDays = mergeScheduleDays(l.scheduleDays, remote.schedule_days, tombstones.scheduleDays);
+  const mergedScheduleSettings = mergeScheduleSettings(l.scheduleSettings, remote.schedule_settings);
+  tombstones.scheduleCustom = mergedScheduleCustom.deleted;
+  tombstones.scheduleDays = mergedScheduleDays.deleted;
 
-  const merged = { docs, chunks, qa, wrong, fav, stats, journal, feedback, settings, tombstones };
+  const merged = {
+    docs, chunks, qa, wrong, fav, stats, journal, feedback, settings, tombstones,
+    scheduleCustom: mergedScheduleCustom.items,
+    scheduleDays: mergedScheduleDays.days,
+    scheduleSettings: mergedScheduleSettings,
+  };
 
   // 5) 规范化上传模块
   const records = {
@@ -443,6 +730,10 @@ export function mergeAll(local, remoteRecords, now) {
     feedback: feedback,
     settings: settings,
   };
+  // 实验日程：没有任何数据（也不存在墓碑）时不上传空模块
+  if (hasScheduleCustomData(mergedScheduleCustom)) records.schedule_custom = mergedScheduleCustom;
+  if (hasScheduleDaysData(mergedScheduleDays)) records.schedule_days = mergedScheduleDays;
+  if (hasScheduleSettingsData(mergedScheduleSettings)) records.schedule_settings = mergedScheduleSettings;
   docs.forEach((d) => {
     if (chunks[d.id] && chunks[d.id].length) records['doc:' + d.id] = packChunks(chunks[d.id]);
   });
@@ -500,6 +791,22 @@ export default {
   sanitizeSettings,
   localKeysOf,
   detectLocalDeletions,
+  normalizeScheduleDeleted,
+  mergeScheduleDeleted,
+  detectLocalIdDeletions,
+  currentScheduleCustomIds,
+  currentScheduleDayItemIds,
+  normalizeScheduleTemplate,
+  normalizeScheduleCustom,
+  hasScheduleCustomData,
+  mergeScheduleCustom,
+  normalizeScheduleDayItem,
+  normalizeScheduleDays,
+  hasScheduleDaysData,
+  mergeScheduleDays,
+  normalizeScheduleSettings,
+  hasScheduleSettingsData,
+  mergeScheduleSettings,
   normalizeRemoteRecords,
   mergeAll,
   deepEqual,

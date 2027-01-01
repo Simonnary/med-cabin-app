@@ -167,6 +167,7 @@ function insertFlow(options) {
   const flowId = opts.flowId || '';
   const days = loadDays();
   const existing = Array.isArray(days[key]) ? days[key] : [];
+  const now = Date.now();
   const created = planned.map(function (p) {
     return {
       id: uid('step'),
@@ -185,6 +186,7 @@ function insertFlow(options) {
       endClock: p.endClock,
       status: 'pending',
       usedSec: 0,
+      updatedAt: now,
     };
   });
   days[key] = sortItems(existing.concat(created));
@@ -214,7 +216,9 @@ function updateItem(date, itemId, patch) {
   const list = Array.isArray(days[key]) ? days[key] : [];
   for (let i = 0; i < list.length; i++) {
     if (list[i].id === itemId) {
-      list[i] = Object.assign({}, list[i], patch);
+      const next = Object.assign({}, patch || {});
+      if (next.updatedAt === undefined) next.updatedAt = Date.now();
+      list[i] = Object.assign({}, list[i], next);
       days[key] = list;
       return write(DAYS_KEY, days);
     }
@@ -234,7 +238,9 @@ function getSettings() {
 }
 
 function setSettings(patch) {
-  return write(SETTINGS_KEY, Object.assign(getSettings(), patch || {}));
+  const next = Object.assign(getSettings(), patch || {});
+  if (!patch || patch.updatedAt === undefined) next.updatedAt = Date.now();
+  return write(SETTINGS_KEY, next);
 }
 
 function getCustomTemplates() {
@@ -259,6 +265,7 @@ function getTemplate(id) {
 function saveCustomTemplate(tpl) {
   const list = getCustomTemplates();
   const copy = Object.assign({}, tpl, { id: tpl.id || uid('sop'), custom: true });
+  copy.updatedAt = tpl.updatedAt !== undefined ? (Number(tpl.updatedAt) || 0) : Date.now();
   let found = false;
   for (let i = 0; i < list.length; i++) {
     if (list[i].id === copy.id) { list[i] = copy; found = true; break; }

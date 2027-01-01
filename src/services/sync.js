@@ -1,7 +1,7 @@
 // 账号云同步服务（网页 / 桌面 / 安卓三端通用）
 // - 游客模式：不登录，所有数据只在本机（本模块不做事）
 // - 正式账号（邮箱验证码）：登录后从 CloudBase PG 表 user_sync（RLS 仅本人可读写）拉取/合并/上传
-// 同步内容：资料元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置。
+// 同步内容：资料元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置、实验日程（自建流程卡片/每日日程步骤/日程设置）。
 // API 配置（AI 服务商/模型/API Key/代理口令/EasyScholar Key）单独走「同步密码」端到端加密：
 // 本机 AES-256-GCM 加密后以 api_creds 模块上传，云端只存密文；登录且本机已解锁时自动同步，无明文密钥出本机。
 import { getCloudConfig } from '../platform/cloud.js';
@@ -93,6 +93,11 @@ function computeDataSignature() {
     const feedback = arr(wx.getStorageSync(KEYS.feedback));
     const lastFb = feedback.length ? feedback[feedback.length - 1] : null;
     const settings = store.getSettings();
+    const scheduleCustom = arr(wx.getStorageSync(KEYS.scheduleCustom));
+    const rawDays = wx.getStorageSync(KEYS.scheduleDays);
+    const scheduleDays = rawDays && typeof rawDays === 'object' && !Array.isArray(rawDays) ? rawDays : {};
+    const rawSchSet = wx.getStorageSync(KEYS.scheduleSettings);
+    const schSet = rawSchSet && typeof rawSchSet === 'object' && !Array.isArray(rawSchSet) ? rawSchSet : {};
     return JSON.stringify({
       d: docSig,
       q: qa.length + '|' + (lastQa ? String(lastQa.id || '') + '|' + String(lastQa.answer || '').length + '|' + (lastQa.createdAt || 0) : ''),
@@ -105,6 +110,9 @@ function computeDataSignature() {
       fb: feedback.length + '|' + (lastFb ? (lastFb.updatedAt || lastFb.createdAt || 0) : 0),
       st: [settings.provider, settings.model, settings.updatedAt || 0, JSON.stringify(settings.homeModules || {}), JSON.stringify(settings.moduleOrder || [])].join('|'),
       sec: hashSecrets(collectSecrets(settings, journalRank.getCustomKey())),
+      sc: scheduleCustom.map((t) => [t && t.id, (t && t.updatedAt) || 0, t && t.title, t && Array.isArray(t.steps) ? t.steps.length : 0].join(':')).join(','),
+      sd: Object.keys(scheduleDays).sort().map((k) => k + '=' + (Array.isArray(scheduleDays[k]) ? scheduleDays[k].map((it) => [it && it.id, (it && it.updatedAt) || 0, it && it.status, (it && it.usedSec) || 0].join(':')).join(';') : '')).join(','),
+      ss: [schSet.remind, schSet.autoNext, schSet.vibrate, schSet.updatedAt || 0].join(':'),
     });
   } catch (e) {
     return '';
@@ -455,6 +463,9 @@ function readLocalData() {
     journal: obj(wx.getStorageSync(KEYS.journal)),
     feedback: arr(wx.getStorageSync(KEYS.feedback)),
     settings: store.getSettings(),
+    scheduleCustom: arr(wx.getStorageSync(KEYS.scheduleCustom)),
+    scheduleDays: obj(wx.getStorageSync(KEYS.scheduleDays)),
+    scheduleSettings: obj(wx.getStorageSync(KEYS.scheduleSettings)),
     tombstones: normalizeTombstones(wx.getStorageSync(KEYS.tombstones)),
   };
 }
@@ -476,6 +487,12 @@ function applyMerged(result) {
   wx.setStorageSync(KEYS.stats, merged.stats);
   wx.setStorageSync(KEYS.journal, merged.journal);
   wx.setStorageSync(KEYS.feedback, merged.feedback);
+  // 实验日程：只写云端合并结果，不动本机活动计时 med_schedule_timer_v1
+  try {
+    wx.setStorageSync(KEYS.scheduleCustom, Array.isArray(merged.scheduleCustom) ? merged.scheduleCustom : []);
+    wx.setStorageSync(KEYS.scheduleDays, merged.scheduleDays && typeof merged.scheduleDays === 'object' && !Array.isArray(merged.scheduleDays) ? merged.scheduleDays : {});
+    wx.setStorageSync(KEYS.scheduleSettings, merged.scheduleSettings && typeof merged.scheduleSettings === 'object' ? merged.scheduleSettings : {});
+  } catch (e) { /* ignore */ }
   // 设置：只写非敏感字段，保留本机 apiKey / keys / proxyToken / cloudProxy / baseUrl
   try {
     const curRaw = wx.getStorageSync(KEYS.settings);
@@ -629,6 +646,8 @@ export function syncNow() {
           qa: merged.qa.length,
           wrong: merged.wrong.length,
           fav: merged.fav.length,
+          scheduleCustom: (merged.scheduleCustom || []).length,
+          scheduleDayItems: Object.keys(merged.scheduleDays || {}).reduce((n, k) => n + ((merged.scheduleDays[k] || []).length), 0),
         },
       };
     } catch (e) {
