@@ -11,10 +11,54 @@ export default {
   },
   onLaunch: function () {
     console.log('[MED小屋] App launch');
+    this._sessionExpiredPrompted = false;
+    try {
+      if (typeof uni !== 'undefined' && typeof uni.$on === 'function') {
+        uni.$on('med-session-expired', (payload) => this.showSessionExpired(payload));
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      sync.onStateChange((s) => { if (s && s.loggedIn) this._sessionExpiredPrompted = false; });
+    } catch (e) { /* ignore */ }
+  },
+  methods: {
+    showSessionExpired(payload) {
+      if (this._sessionExpiredPrompted) return;
+      const st = sync.getState();
+      if (st.loggedIn) return;
+      this._sessionExpiredPrompted = true;
+      const email = String((payload && payload.email) || st.lastEmail || st.email || '').trim();
+      const content = '云端登录状态已失效（可能在其他设备重新登录或会话过期），请重新登录。本机资料与设置不受影响'
+        + (email ? '，已为你预填上次登录邮箱：' + email : '') + '。';
+      try {
+        uni.showModal({
+          title: '登录已过期',
+          content,
+          confirmText: '去登录',
+          cancelText: '稍后',
+          success: (res) => {
+            if (res && res.confirm) {
+              try { uni.navigateTo({ url: '/pages/settings/settings' }); } catch (e) { /* ignore */ }
+            }
+          },
+        });
+      } catch (e) { /* ignore */ }
+    },
   },
   onShow: function () {
     // 从后台/其它应用切回前台时检查云端是否有新变更（已登录且已初始化时生效，2 秒节流）
     try { sync.requestRemotePull(); } catch (e) { /* ignore */ }
+    const checkExpired = () => {
+      try {
+        const st = sync.getState();
+        if (st.sessionExpired && !st.loggedIn) this.showSessionExpired({ email: st.lastEmail });
+      } catch (e) { /* ignore */ }
+    };
+    if (globalThis.__medBoot && typeof globalThis.__medBoot.then === 'function') {
+      globalThis.__medBoot.then(() => { setTimeout(checkExpired, 400); }).catch(() => {});
+    } else {
+      setTimeout(checkExpired, 400);
+    }
   },
   onHide: function () {},
 };

@@ -239,6 +239,24 @@ check('云端代理已下线：settings.vue 不再包含代理开关 / 口令界
   assert.ok(!settingsVue.includes('v-model="proxyToken"') && !settingsVue.includes('onProxyChange'));
   assert.ok(settingsVue.includes('两种用法任选其一') && !settingsVue.includes('三种用法'));
 });
+check('登录过期提示 / 邮箱预填 / 我的页账号与同步位置', () => {
+  const syncSrc2 = nodeFsTop.readFileSync('src/services/sync.js', 'utf8');
+  assert.ok(syncSrc2.includes("LAST_EMAIL_KEY = 'med_last_login_email_v1'"));
+  assert.ok(syncSrc2.includes('function markSessionExpired') && syncSrc2.includes("uni.$emit('med-session-expired'"));
+  assert.ok(syncSrc2.includes('sessionExpired: !!state.sessionExpired') && syncSrc2.includes('lastEmail: state.lastEmail || readLastEmail()'));
+  const appSrc = nodeFsTop.readFileSync('src/App.vue', 'utf8');
+  assert.ok(appSrc.includes("uni.$on('med-session-expired'") && appSrc.includes('showSessionExpired'));
+  assert.ok(appSrc.includes('登录已过期') && appSrc.includes('confirmText: \'去登录\''));
+  const settingsVue = nodeFsTop.readFileSync('src/pages/settings/settings.vue', 'utf8');
+  assert.ok(settingsVue.includes('登录已过期，请重新登录') && settingsVue.includes('authState.sessionExpired'));
+  assert.ok(settingsVue.includes('email.value = lastEmail') && settingsVue.includes('lastExpiredSeen'));
+  const meSrc = nodeFsTop.readFileSync('src/pages/me/me.vue', 'utf8');
+  assert.ok(meSrc.includes('账号与同步') && meSrc.includes('accountState.sessionExpired') && meSrc.includes('登录已过期'));
+  const iStudy = meSrc.indexOf('学习记录（四端同步）');
+  const iAcct = meSrc.indexOf('账号与同步');
+  const iChat = meSrc.indexOf('>AI 问答<');
+  assert.ok(iStudy >= 0 && iAcct > iStudy && iChat > iAcct, '「账号与同步」应位于「学习记录」与「AI 问答」之间');
+});
 check('features 为完整 AI 版（full）', () => {
   assert.equal(features.MODE, 'full');
   assert.equal(features.isOn('chat'), true);
@@ -1533,6 +1551,9 @@ await checkAsync('APP 同步服务接线：日程三键纳入 sync 同步范围�
   assert.ok(syncSrc.includes('sc: scheduleCustom.map') && syncSrc.includes('sd: Object.keys(scheduleDays)') && syncSrc.includes('ss: [schSet.remind'));
   assert.ok(coreSrc.includes("scheduleCustom: 'med_schedule_custom_v1'") && coreSrc.includes("scheduleDays: 'med_schedule_days_v1'") && coreSrc.includes("scheduleSettings: 'med_schedule_settings_v1'"));
   assert.ok(coreSrc.includes('KEYS.scheduleCustom, KEYS.scheduleDays, KEYS.scheduleSettings'));
+  const st0 = syncService.getState();
+  assert.equal(st0.sessionExpired, false);
+  assert.equal(typeof st0.lastEmail, 'string');
 });
 
 check('remoteMetaSignature：按 module+updated_at 排序生成远端变更签名（忽略 data 与行顺序）', () => {

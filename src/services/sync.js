@@ -29,6 +29,8 @@ const state = {
   syncing: false,
   initialized: false,
   lastError: '',
+  sessionExpired: false,
+  lastEmail: '',
   creds: { status: 'off', error: '', updatedAt: 0 },
 };
 const listeners = new Set();
@@ -52,6 +54,38 @@ let remoteSig = '';
 // - 派生密钥材料（由同步密码 PBKDF2 派生，登录后自动解密/加密不再要求输入密码）
 const CREDS_STATE_KEY = 'med_sync_creds_state_v1';
 const CREDS_KEY_KEY = 'med_sync_creds_key_v1';
+// 上次登录邮箱（仅本机保存，不进入同步模块）：会话过期/退出后预填登录表单
+const LAST_EMAIL_KEY = 'med_last_login_email_v1';
+
+function readLastEmail() {
+  try { return String(wx.getStorageSync(LAST_EMAIL_KEY) || '').trim(); } catch (e) { return ''; }
+}
+
+function saveLastEmail(email) {
+  const addr = String(email || '').trim().toLowerCase();
+  if (!addr) return;
+  state.lastEmail = addr;
+  try { wx.setStorageSync(LAST_EMAIL_KEY, addr); } catch (e) { /* ignore */ }
+}
+
+// 云端会话失效（access_token 过期且 refresh_token 失效 / 被其它设备登录顶掉等）：
+// 退出登录态、停止轮询、保留本机资料与上次邮箱，发出事件提示页面弹出重新登录提示。
+function markSessionExpired(message) {
+  if (state.sessionExpired) { notify(); return; }
+  state.sessionExpired = true;
+  state.loggedIn = false;
+  state.uid = '';
+  state.email = '';
+  state.lastError = message || '登录已过期，请重新登录';
+  clearPushTimer();
+  try { stopWatcher(); } catch (e) { /* ignore */ }
+  try {
+    if (typeof uni !== 'undefined' && typeof uni.$emit === 'function') {
+      uni.$emit('med-session-expired', { email: state.lastEmail || readLastEmail(), message: state.lastError });
+    }
+  } catch (e) { /* ignore */ }
+  notify();
+}
 
 function readCredsState(uid) {
   try {
@@ -235,8 +269,12 @@ export async function pullRemoteIfChanged() {
   if (syncPromise) return { ok: false, skipped: 'syncing' };
   if (remoteCheckPromise) return remoteCheckPromise;
   remoteCheckPromise = (async () => {
-    const token = await auth.getAccessToken();
-    if (!token) return { ok: false, skipped: 'no-token' };
+    let token = '';
+    try { token = await auth.getAccessToken(); } catch (e) { token = ''; }
+    if (!token) {
+      markSessionExpired('登录已过期，请重新登录');
+      return { ok: false, skipped: 'session-expired' };
+    }
     const meta = await fetchRemoteMeta(token, state.uid);
     lastRemoteCheckAt = Date.now();
     const sig = remoteMetaSignature(meta);
@@ -278,6 +316,8 @@ export function getState() {
     lastSyncAt: state.lastSyncAt,
     syncing: state.syncing,
     lastError: state.lastError,
+    sessionExpired: !!state.sessionExpired,
+    lastEmail: state.lastEmail || readLastEmail(),
     creds: {
       status: state.creds.status,
       error: state.creds.error || '',
@@ -323,6 +363,8 @@ function hasSavedSessionHint() {
 export async function initSync() {
   if (state.initialized) return getState();
   state.initialized = true;
+  state.lastEmail = readLastEmail();
+  state.sessionExpired = false;
   setStorageChangeHook((key) => {
     if (!suppress && SYNCED_KEYS.indexOf(key) >= 0) schedulePush();
   });
@@ -334,27 +376,44 @@ export async function initSync() {
       if (typeof saved.remoteSig === 'string') remoteSig = saved.remoteSig;
     }
   } catch (e) { /* ignore */ }
-  if (hasSavedSessionHint()) {
+  const hadHint = hasSavedSessionHint();
+  if (hadHint) {
     try {
       const s = await auth.getSessionState();
       state.loggedIn = !!s.loggedIn;
       state.uid = s.uid || '';
       state.email = s.email || '';
     } catch (e) { /* ignore */ }
-    notify();
     if (state.loggedIn) {
+      state.sessionExpired = false;
+      state.lastError = '';
+      saveLastEmail(state.email || state.lastEmail);
+      notify();
       startWatcher();
       syncNow({ reason: 'startup' }).catch(() => { /* ignore */ });
+    } else {
+      // 本机存在过登录会话（credentials_/user_info_ 残留）但已无法恢复：提示登录过期，预填上次邮箱
+      markSessionExpired('登录已过期，请重新登录');
     }
   }
   return getState();
 }
 
 export async function refreshAuthState() {
+  state.lastEmail = state.lastEmail || readLastEmail();
+  const wasLoggedIn = state.loggedIn;
   const s = await auth.getSessionState();
   state.loggedIn = !!s.loggedIn;
   state.uid = s.uid || '';
   state.email = s.email || '';
+  if (state.loggedIn) {
+    state.sessionExpired = false;
+    state.lastError = '';
+    saveLastEmail(state.email || state.lastEmail);
+  } else if (wasLoggedIn || state.sessionExpired) {
+    markSessionExpired('登录已过期，请重新登录');
+    return getState();
+  }
   notify();
   return getState();
 }
@@ -368,6 +427,9 @@ export async function loginWithCode(code) {
   state.loggedIn = true;
   state.uid = who.uid || '';
   state.email = who.email || '';
+  state.sessionExpired = false;
+  state.lastError = '';
+  saveLastEmail(state.email);
   startWatcher();
   notify();
   let summary = null;
@@ -391,6 +453,7 @@ export async function logout() {
   state.email = '';
   state.lastSyncAt = 0;
   state.lastError = '';
+  state.sessionExpired = false;
   state.creds = { status: 'off', error: '', updatedAt: 0 };
   forceCredsUpload = false;
   remoteSig = '';
@@ -714,7 +777,10 @@ export function syncNow() {
       }
       if (!state.loggedIn || !state.uid) throw new Error('请先登录账号');
       const token = await auth.getAccessToken();
-      if (!token) throw new Error('登录状态已过期，请重新登录');
+      if (!token) {
+        markSessionExpired('登录已过期，请重新登录');
+        throw new Error('登录已过期，请重新登录');
+      }
       const now = Date.now();
       const rows = await fetchRemoteRows(token, state.uid);
       const fetchedRemoteSig = remoteMetaSignature(rows);
@@ -803,6 +869,9 @@ export function syncNow() {
         },
       };
     } catch (e) {
+      if (e && (e.statusCode === 401 || /登录状态无效|登录已过期/.test(String(e.message || '')))) {
+        markSessionExpired('登录已过期，请重新登录');
+      }
       state.lastError = (e && e.message) || '同步失败';
       throw e;
     } finally {

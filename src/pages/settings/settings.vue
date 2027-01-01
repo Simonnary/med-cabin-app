@@ -5,6 +5,7 @@
       <view class="title">账号与同步</view>
       <template v-if="!authState.loggedIn">
         <view class="sub">当前为游客模式：数据只保存在本机。登录后可在网页 / 电脑 / 安卓 / 微信小程序之间同步资料库、问答历史、错题/收藏/战绩、每日笔记、实验日程、学习记录（要点/复习/病例/技能/学习活动/考试目标）与设置；API 配置可用同步密码端到端加密后跨设备同步（云端只存密文）。</view>
+        <view class="warn-tip" v-if="authState.sessionExpired">登录已过期，请重新登录（可能在其他设备重新登录或会话过期）。本机资料与设置不会丢失，已为你预填上次登录邮箱。</view>
         <view class="field-label">邮箱</view>
         <input class="input" v-model="email" type="text" placeholder="name@example.com（首次登录自动注册）" :disabled="otpSending || loggingIn" />
         <view class="row btn-row">
@@ -561,7 +562,8 @@ async function installAndroidUpdate() {
 }
 
 // ---------- 账号与同步（游客模式 → 邮箱验证码登录 / 三端同步） ----------
-const authState = ref({ loggedIn: false, email: '', uid: '' });
+const authState = ref({ loggedIn: false, email: '', uid: '', sessionExpired: false });
+let lastExpiredSeen = false;
 const lastSyncAt = ref(0);
 const syncing = ref(false);
 const email = ref('');
@@ -619,7 +621,13 @@ const lastSyncText = computed(() => {
 
 function refreshAuth() {
   const s = sync.getState();
-  authState.value = { loggedIn: !!s.loggedIn, email: s.email || '', uid: s.uid || '' };
+  authState.value = { loggedIn: !!s.loggedIn, email: s.email || '', uid: s.uid || '', sessionExpired: !!s.sessionExpired };
+  // 会话过期 / 退出后预填上次登录邮箱（只在本机，便于一键重新发送验证码）
+  const lastEmail = String(s.lastEmail || '').trim();
+  const expired = !!s.sessionExpired;
+  if (!s.loggedIn && lastEmail && (!email.value || (expired && !lastExpiredSeen))) email.value = lastEmail;
+  if (expired && !lastExpiredSeen) authMsg.value = '登录已过期，请重新登录';
+  lastExpiredSeen = expired;
   lastSyncAt.value = s.lastSyncAt || 0;
   syncing.value = !!s.syncing;
   const c = s.creds || { status: 'off', error: '', updatedAt: 0 };
@@ -859,6 +867,8 @@ function logoutAccount() {
         pairCode.value = '';
         pairMsg.value = '';
         authMsg.value = '已退出登录（游客模式）';
+        const last = sync.getState().lastEmail || '';
+        if (last) email.value = last;
       } catch (e) {
         authMsg.value = '退出失败，请重试';
       }
