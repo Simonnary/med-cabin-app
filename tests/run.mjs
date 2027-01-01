@@ -762,6 +762,18 @@ check('apply 脚本为纯 ASCII 且通过环境变量传递路径', () => {
   assert.ok(!script.includes('MED小屋'), '脚本本体不应包含中文路径');
 });
 
+check('Windows 更新脚本启动命令经 cmd /c start 脱离 Electron 进程组（修复重启不生效）', () => {
+  const launch = updater.buildWindowsApplyLaunch('C:\\Users\\x\\AppData\\Local\\Temp\\medcabin-apply-update-1.ps1');
+  assert.equal(launch.command, 'cmd.exe');
+  assert.ok(launch.args.includes('/d') && launch.args.includes('/c') && launch.args.includes('start'));
+  assert.ok(launch.args.includes('""'), 'start 的第一个参数必须是空标题');
+  assert.ok(launch.args.includes('/min') && launch.args.includes('powershell.exe') && launch.args.includes('-File'));
+  assert.equal(launch.args[launch.args.length - 1], 'C:\\Users\\x\\AppData\\Local\\Temp\\medcabin-apply-update-1.ps1');
+  const script = updater.buildApplyScript();
+  assert.ok(script.includes('medcabin-update.log') && script.includes('robocopy exit') && script.includes('$rc -ge 8'));
+  assert.ok(script.includes('-WorkingDirectory $dst'), 'Start-Process 应带工作目录');
+});
+
 // 本地回环 HTTP 服务器：验证 检查更新 → 下载（含 302 重定向）→ SHA-256 校验 → 解压 全链路（不访问外网）
 await checkAsync('检查更新 / 下载 / SHA-256 校验 / 解压 全链路（本地 HTTP 服务器）', async () => {
   if (process.platform !== 'win32') return; // 桌面端更新仅支持 Windows（解压依赖 Expand-Archive）

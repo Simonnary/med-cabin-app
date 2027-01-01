@@ -257,16 +257,20 @@ function applyPreparedUpdate(prepared) {
       MED_UPDATE_EXE: prepared.exeName,
       MED_UPDATE_ZIP: prepared.zipPath,
     });
-    const child = spawn('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath,
-    ], {
+    const launch = process.platform === 'win32'
+      ? updater.buildWindowsApplyLaunch(scriptPath)
+      : {
+        command: 'powershell.exe',
+        args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+      };
+    const child = spawn(launch.command, launch.args, {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
       env: env,
     });
     child.unref();
-    setTimeout(() => app.quit(), 400);
+    setTimeout(() => app.quit(), 600);
   } catch (e) {
     dialog.showErrorBox('更新失败', '无法启动更新程序：' + ((e && e.message) || e));
   }

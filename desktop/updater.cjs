@@ -356,27 +356,60 @@ async function prepareUpdate(opts) {
 // 生成应用更新用的 PowerShell 脚本（纯 ASCII；中文路径通过环境变量传入，避免编码问题）。
 // 环境变量：MED_UPDATE_PID 当前进程 PID、MED_UPDATE_SRC 解压目录、MED_UPDATE_DST 程序目录、
 //          MED_UPDATE_EXE 程序 exe 文件名、MED_UPDATE_ZIP 更新包路径。
+// 成功启动新版本后清理暂存/脚本/日志；失败（robocopy 返回码 >= 8）时重启旧版本并保留 %TEMP%/medcabin-update.log 供排查。
 function buildApplyScript() {
   return [
     '# MED Cabin desktop auto-update applier (generated; ASCII only, paths come from env vars)',
     "$ErrorActionPreference = 'SilentlyContinue'",
+    "$log = Join-Path $env:TEMP 'medcabin-update.log'",
+    'function Write-UpdateLog([string]$m) {',
+    '  try { Add-Content -LiteralPath $log -Value ((Get-Date -Format "yyyy-MM-dd HH:mm:ss") + " " + $m) -Encoding UTF8 } catch { }',
+    '}',
+    'try { Remove-Item -Force -LiteralPath $log } catch { }',
+    'Write-UpdateLog "apply script started"',
     '$targetPid = [int]$env:MED_UPDATE_PID',
-    'for ($i = 0; $i -lt 120; $i++) {',
-    '  if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }',
-    '  Start-Sleep -Milliseconds 500',
+    'if ($targetPid -gt 0) {',
+    '  for ($i = 0; $i -lt 120; $i++) {',
+    '    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) { break }',
+    '    Start-Sleep -Milliseconds 500',
+    '  }',
     '}',
     'Start-Sleep -Milliseconds 1200',
     '$src = $env:MED_UPDATE_SRC',
     '$dst = $env:MED_UPDATE_DST',
     '$exe = $env:MED_UPDATE_EXE',
     '$zip = $env:MED_UPDATE_ZIP',
+    'Write-UpdateLog ("copying " + $src + " -> " + $dst)',
     'robocopy $src $dst /E /IS /IT /NFL /NDL /NJH /NJS /R:3 /W:1 | Out-Null',
-    'Start-Process -FilePath (Join-Path $dst $exe)',
+    '$rc = $LASTEXITCODE',
+    'Write-UpdateLog ("robocopy exit " + $rc)',
+    'if ($rc -ge 8) {',
+    '  Write-UpdateLog "robocopy failed; restarting existing version"',
+    '  Start-Process -FilePath (Join-Path $dst $exe) -WorkingDirectory $dst',
+    '  Remove-Item -Recurse -Force -LiteralPath $src',
+    '  Remove-Item -Force -LiteralPath $zip',
+    '  Remove-Item -Force -LiteralPath $MyInvocation.MyCommand.Path',
+    '  exit 1',
+    '}',
+    'Write-UpdateLog "starting new version"',
+    'Start-Process -FilePath (Join-Path $dst $exe) -WorkingDirectory $dst',
     'Remove-Item -Recurse -Force -LiteralPath $src',
     'Remove-Item -Force -LiteralPath $zip',
+    'Remove-Item -Force -LiteralPath $log',
     'Remove-Item -Force -LiteralPath $MyInvocation.MyCommand.Path',
     '',
   ].join('\r\n');
+}
+
+// Windows 启动更新脚本必须脱离 Electron 的作业对象/进程组：Electron 调用 app.quit() 退出时
+// 会回收直接 spawn 的子进程（即使 detached: true），导致脚本在等待旧进程退出时被终止、更新不生效。
+// 经 cmd.exe /c start 由 Shell 启动独立 powershell 进程可存活到 Electron 退出之后。
+function buildWindowsApplyLaunch(scriptPath) {
+  const script = String(scriptPath || '');
+  return {
+    command: 'cmd.exe',
+    args: ['/d', '/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script],
+  };
 }
 
 function writeApplyScript(scriptPath) {
@@ -401,5 +434,6 @@ module.exports = {
   extractZip: extractZip,
   prepareUpdate: prepareUpdate,
   buildApplyScript: buildApplyScript,
+  buildWindowsApplyLaunch: buildWindowsApplyLaunch,
   writeApplyScript: writeApplyScript,
 };
