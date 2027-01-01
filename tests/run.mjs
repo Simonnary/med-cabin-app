@@ -1324,6 +1324,66 @@ await checkAsync('APP 多端自动拉取接线：轻量签名轮询 + 聚焦/可
   assert.ok(fs.readFileSync(path.join(root, 'App.vue'), 'utf8').includes('requestRemotePull'));
 });
 
+await checkAsync('android-update：版本比较 / 清单规范化 / 应用内更新接线', async () => {
+  const au = (await import('../src/platform/android-update.js')).default;
+  assert.equal(au.compareVersions('0.4.3', '0.4.2'), 1);
+  assert.equal(au.compareVersions('v0.4.3', '0.4.3'), 0);
+  assert.equal(au.compareVersions('0.4.2', '0.4.3'), -1);
+  assert.throws(() => au.compareVersions('bad', '0.4.2'), /版本号/);
+
+  const orig = uni.request;
+  uni.request = (opts) => {
+    opts.success({
+      statusCode: 200,
+      data: { version: '0.4.3', androidUrl: 'https://cdn/a.apk', androidMirrorUrl: 'https://gh/a.apk', androidSha256: 'a'.repeat(64), androidSize: 1234, notes: '更新说明' },
+    });
+  };
+  try {
+    const r = await au.checkForUpdate({ currentVersion: '0.4.2' });
+    assert.equal(r.available, true);
+    assert.equal(r.latest, '0.4.3');
+    assert.equal(r.urls[0], 'https://cdn/a.apk');
+    assert.equal(r.urls[1], 'https://gh/a.apk');
+    assert.equal(r.sha256, 'a'.repeat(64));
+    assert.equal(r.size, 1234);
+    const r2 = await au.checkForUpdate({ currentVersion: '0.4.3' });
+    assert.equal(r2.available, false);
+  } finally {
+    uni.request = orig;
+  }
+
+  const fallback = au.normalizeManifest({ version: '0.5.0' });
+  assert.ok(fallback.urls[0].includes('/updates/android/med-cabin-android-v0.5.0.apk'));
+  assert.ok(fallback.urls[1].includes('releases/download/v0.5.0/med-cabin-android-v0.5.0.apk'));
+  const gh = au.normalizeManifest({
+    tag_name: 'v0.4.3',
+    assets: [{ name: 'med-cabin-android-v0.4.3.apk', browser_download_url: 'https://gh/dl/apk', size: 610094, digest: 'sha256:' + 'b'.repeat(64) }],
+    body: 'notes', html_url: 'https://gh/release',
+  });
+  assert.equal(gh.version, '0.4.3');
+  assert.equal(gh.sha256, 'b'.repeat(64));
+  assert.equal(gh.size, 610094);
+  assert.equal(gh.urls[0], 'https://gh/dl/apk');
+  const badUrlFallback = au.normalizeManifest({ version: '0.4.3', androidUrl: 'not-url' });
+  assert.ok(badUrlFallback.urls[0].includes('/updates/android/med-cabin-android-v0.4.3.apk'));
+  assert.throws(() => au.normalizeManifest({ version: 'bad' }), /./);
+
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const settingsSrc = fs.readFileSync(path.join(appRoot, 'src/pages/settings/settings.vue'), 'utf8');
+  assert.ok(settingsSrc.includes('安卓端更新') && settingsSrc.includes('checkAndroidUpdate') && settingsSrc.includes('installAndroidUpdate') && settingsSrc.includes('downloadAndInstall'));
+  const mainJava = fs.readFileSync(path.join(appRoot, 'android/src/com/medcabin/app/MainActivity.java'), 'utf8');
+  assert.ok(mainJava.includes('new UpdateBridge(this, webView), "medAndroidUpdate"'));
+  const bridgeJava = fs.readFileSync(path.join(appRoot, 'android/src/com/medcabin/app/UpdateBridge.java'), 'utf8');
+  assert.ok(bridgeJava.includes('getVersionName') && bridgeJava.includes('getVersionCode') && bridgeJava.includes('downloadAndInstall') && bridgeJava.includes('SHA-256') && bridgeJava.includes('__medAndroidUpdateEvent'));
+  const providerJava = fs.readFileSync(path.join(appRoot, 'android/src/com/medcabin/app/UpdateFileProvider.java'), 'utf8');
+  assert.ok(providerJava.includes('com.medcabin.app.update') && providerJava.includes('openFile'));
+  const manifest = fs.readFileSync(path.join(appRoot, 'android/AndroidManifest.xml'), 'utf8');
+  assert.ok(manifest.includes('REQUEST_INSTALL_PACKAGES') && manifest.includes('UpdateFileProvider') && manifest.includes('com.medcabin.app.update'));
+});
+
 check('deepEqual 忽略对象键顺序、区分类型', () => {
   assert.equal(syncCore.deepEqual({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 }), true);
   assert.equal(syncCore.deepEqual({ a: 1 }, { a: 2 }), false);

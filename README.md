@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.4.2.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起，v0.3.1 起设置页有「自动更新」开关） |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.4.2.apk`（约 590 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.4.3.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起，v0.3.1 起设置页有「自动更新」开关） |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.4.3.apk`（约 590 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
+
+**v0.4.3 更新（安卓端应用内更新）**：安卓 APP 设置页新增「安卓端更新」卡片——应用内检查新版本（CloudBase 镜像优先、GitHub Release 兜底）、后台下载 APK 并校验文件大小与 SHA-256、校验通过后调起系统安装器覆盖安装（同一正式签名可直接升级，无需卸载）；Android 8+ 首次使用会引导在系统设置中允许「安装未知应用」。更新清单 `updates/desktop/latest.json` 新增 `androidUrl` / `androidMirrorUrl` / `androidSha256` / `androidSize` 字段；APK 同步上传 CloudBase `updates/android/` 国内镜像。
 
 **v0.4.2 更新（多端自动拉取）**：登录账号后 APP 三端（H5 / Windows 桌面 / 安卓）每 45 秒轻量检查云端 `user_sync` 的 `module + updated_at` 签名（只拉小字段，不拉取大片段），并在窗口聚焦 / 页面重新可见 / 网络恢复 / App 切回前台时立即检查（5 秒节流）；只有云端确实变化才执行完整同步（拉取→合并→写回→上传本机差异），合并后把 `remoteSig` 存入本机同步状态避免自己上传触发重复拉取；远端变更写回后通知知识库、实验、文献速递、我的、刷题页面自动刷新，无需重启或手动点「立即同步」。
 
@@ -98,7 +100,7 @@ med-cabin-app/
 ├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
 ├─ deploy/user-sync.sql        # 账号云同步 PG 表 user_sync + GRANT + RLS 策略（逐条执行，见「账号与同步」）
 ├─ deploy/user-sync-pairing.sql # 小程序绑定码表 sync_pair_codes、绑定关系 sync_bindings、分片暂存 sync_stage + RLS
-├─ tests/run.mjs               # Node 离线回归测试（69 项）
+├─ tests/run.mjs               # Node 离线回归测试（70 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
 └─ package.json
@@ -157,7 +159,7 @@ npm start                       # 可选：不打包，直接起 Electron 看效
 - **更新流程**：拉取更新清单 → 发现新版本时弹窗提示（版本 / 大小 / 更新说明）并**同时后台自动下载** zip（任务栏进度条）→ 校验 SHA-256 → PowerShell `Expand-Archive` 解压到系统临时目录 → 弹窗「更新已就绪」确认「稍后重启 / 立即重启」→ 隐藏 PowerShell 脚本等待当前进程退出后用 `robocopy` 覆盖程序目录并启动新版本，自动清理临时文件。选「稍后重启」会把已下载的 `pendingUpdate` 写入 `update-state.json`，下次启动/检查直接复用该安装包再提示重启，不重复下载；手动「检查更新 / 下载并更新」流程同样可用。
 - **更新源**（依次尝试）：① 环境变量 `MED_UPDATE_MANIFEST_URL`（自测 / 自建镜像，可逗号分隔多个）；② CloudBase 静态托管 `https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/updates/desktop/latest.json`（把 `dist/desktop/latest.json` 部署到 `updates/desktop/` 即启用，未部署时 404 自动跳过）；③ GitHub Releases 最新发布 API（读取 tag 与 `med-cabin-desktop-win-x64-v<版本>.zip` 附件，无需额外维护清单）。
 - **可选国内镜像**：把 zip 与 latest.json 上传到 CloudBase 静态托管（`tcb hosting deploy ./dist/desktop/med-cabin-desktop-win-x64-v0.2.0.zip updates/desktop/med-cabin-desktop-win-x64-v0.2.0.zip -e med-cabin-d4ge2uvfy41e2e806 --verify`，`latest.json` 同理），并在打包时设 `MED_UPDATE_MIRROR_URL=https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/updates/desktop/med-cabin-desktop-win-x64-v0.2.0.zip` 让清单优先走镜像。
-- **发版步骤**：升级版本号（根目录与 `desktop/` 的 `package.json`，并同步 `src/manifest.json`、`src/pages/me/me.vue`、`android/AndroidManifest.xml`、`android/build.ps1` 默认 `-Version`）→ `npm run build:h5` → `cd desktop && npm run pack`（生成 zip + `latest.json`，`latest.json` 含 `version / url / sha256 / size / publishedAt / notes`，可用 `MED_UPDATE_NOTES` 写更新说明）→ 上传 zip 与 `latest.json` 到 GitHub Release（tag `v<版本>`）→ **必须同时上传 CloudBase 国内镜像并部署镜像优先清单**：`tcb hosting deploy ./dist/desktop/med-cabin-desktop-win-x64-v<版本>.zip updates/desktop/med-cabin-desktop-win-x64-v<版本>.zip -e med-cabin-d4ge2uvfy41e2e806 --verify`，再部署 `updates/desktop/latest.json`，其中 `url` = CloudBase 镜像 zip、`mirrorUrl` = GitHub Release zip（v0.4.0 曾因漏传镜像 + 清单指向 GitHub 导致桌面端下载更新失败，2027-01-01 已补传修复；后续发版勿漏）。
+- **发版步骤**：升级版本号（根目录与 `desktop/` 的 `package.json`，并同步 `src/manifest.json`、`src/pages/me/me.vue`、`android/AndroidManifest.xml`、`android/build.ps1` 默认 `-Version`）→ `npm run build:h5` → `cd desktop && npm run pack`（生成 zip + `latest.json`，`latest.json` 含 `version / url / sha256 / size / publishedAt / notes`，可用 `MED_UPDATE_NOTES` 写更新说明）→ 上传 zip 与 `latest.json` 到 GitHub Release（tag `v<版本>`）→ **必须同时上传 CloudBase 国内镜像（桌面 zip 到 `updates/desktop/`，Android APK 到 `updates/android/`，并在 `updates/desktop/latest.json` 写入 `androidUrl/androidMirrorUrl/androidSha256/androidSize`）并部署镜像优先清单**：`tcb hosting deploy ./dist/desktop/med-cabin-desktop-win-x64-v<版本>.zip updates/desktop/med-cabin-desktop-win-x64-v<版本>.zip -e med-cabin-d4ge2uvfy41e2e806 --verify`，再部署 `updates/desktop/latest.json`，其中 `url` = CloudBase 镜像 zip、`mirrorUrl` = GitHub Release zip（v0.4.0 曾因漏传镜像 + 清单指向 GitHub 导致桌面端下载更新失败，2027-01-01 已补传修复；后续发版勿漏）。
 - **限制**：程序需放在有写入权限的目录（如解压到用户目录）；更新期间请勿移动程序目录；暂不支持 macOS / Linux；不自动回退旧版本（离线验证可用 `MED_UPDATE_MANIFEST_URL` 指向本地清单，`MED_UPDATE_CURRENT_VERSION` 覆盖当前版本号，`MED_UPDATE_DISABLE_AUTO=1` 关闭启动自动检查）。
 
 ### 打包安卓端（Android WebView 壳，无需 Gradle）

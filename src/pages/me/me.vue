@@ -105,7 +105,7 @@ import llm from '../../core/utils/llm.js';
 import * as query from '../../services/query.js';
 import sync from '../../services/sync.js';
 
-const version = '0.4.2';
+const version = '0.4.3';
 const accountState = ref({ loggedIn: false, email: '', uid: '' });
 const syncTimeText = ref('尚未同步');
 let unsubscribeAccount = null;

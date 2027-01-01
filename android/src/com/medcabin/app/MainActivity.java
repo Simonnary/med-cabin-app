@@ -62,6 +62,9 @@ public class MainActivity extends Activity {
         ws.setJavaScriptCanOpenWindowsAutomatically(false);
         ws.setMediaPlaybackRequiresUserGesture(true);
 
+        // 安卓应用内更新桥：仅暴露版本读取与 APK 下载/安装（页面仅加载本地 https://localhost 资产）
+        webView.addJavascriptInterface(new UpdateBridge(this, webView), "medAndroidUpdate");
+
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
