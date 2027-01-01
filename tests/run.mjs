@@ -1286,6 +1286,44 @@ await checkAsync('APP 同步服务接线：日程三键纳入 sync 同步范围�
   assert.ok(coreSrc.includes('KEYS.scheduleCustom, KEYS.scheduleDays, KEYS.scheduleSettings'));
 });
 
+check('remoteMetaSignature：按 module+updated_at 排序生成远端变更签名（忽略 data 与行顺序）', () => {
+  const a = syncCore.remoteMetaSignature([
+    { module: 'quiz_wrong', updated_at: '2027-01-01T00:00:02Z', data: { x: 1 } },
+    { module: 'docs', updated_at: '2027-01-01T00:00:01Z' },
+  ]);
+  const b = syncCore.remoteMetaSignature([
+    { module: 'docs', updated_at: '2027-01-01T00:00:01Z' },
+    { module: 'quiz_wrong', updated_at: '2027-01-01T00:00:02Z', data: { x: 999 } },
+  ]);
+  assert.equal(a, b);
+  assert.equal(a, 'docs@2027-01-01T00:00:01Z|quiz_wrong@2027-01-01T00:00:02Z');
+  const c = syncCore.remoteMetaSignature([
+    { module: 'docs', updated_at: '2027-01-01T00:00:01Z' },
+    { module: 'quiz_wrong', updated_at: '2027-01-01T00:00:03Z' },
+  ]);
+  assert.notEqual(a, c);
+  assert.equal(syncCore.remoteMetaSignature(null), '');
+});
+
+await checkAsync('APP 多端自动拉取接线：轻量签名轮询 + 聚焦/可见/联网 + 页面刷新事件', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const syncSrc = fs.readFileSync(path.join(root, 'services', 'sync.js'), 'utf8');
+  assert.ok(syncSrc.includes('REMOTE_POLL_MS = 45000') && syncSrc.includes('pullRemoteIfChanged()'));
+  assert.ok(syncSrc.includes("window.addEventListener('focus'") && syncSrc.includes("window.addEventListener('online'") && syncSrc.includes("document.addEventListener('visibilitychange'"));
+  assert.ok(syncSrc.includes('fetchRemoteMeta') && syncSrc.includes('select=module,updated_at'));
+  assert.ok(syncSrc.includes("uni.$emit('med-sync-remote-applied'") && syncSrc.includes('remoteSig'));
+  assert.equal(typeof syncService.pullRemoteIfChanged, 'function');
+  assert.equal(typeof syncService.requestRemotePull, 'function');
+  for (const page of ['pages/kb/kb.vue', 'pages/me/me.vue', 'pages/exp/exp.vue', 'pages/quiz/quiz.vue', 'pages/lit/lit.vue']) {
+    const s = fs.readFileSync(path.join(root, page), 'utf8');
+    assert.ok(s.includes('med-sync-remote-applied') && s.includes('onRemoteSyncApplied'), page + ' 未订阅远端拉取刷新事件');
+  }
+  assert.ok(fs.readFileSync(path.join(root, 'App.vue'), 'utf8').includes('requestRemotePull'));
+});
+
 check('deepEqual 忽略对象键顺序、区分类型', () => {
   assert.equal(syncCore.deepEqual({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 }), true);
   assert.equal(syncCore.deepEqual({ a: 1 }, { a: 2 }), false);

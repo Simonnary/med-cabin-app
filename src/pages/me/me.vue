@@ -105,7 +105,7 @@ import llm from '../../core/utils/llm.js';
 import * as query from '../../services/query.js';
 import sync from '../../services/sync.js';
 
-const version = '0.4.1';
+const version = '0.4.2';
 const accountState = ref({ loggedIn: false, email: '', uid: '' });
 const syncTimeText = ref('尚未同步');
 let unsubscribeAccount = null;
@@ -177,14 +177,21 @@ function clearQa() {
   });
 }
 
+function onRemoteSyncApplied() { refresh(); }
+
 onShow(async () => {
   if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
   refresh();
   if (!unsubscribeAccount) unsubscribeAccount = sync.onStateChange(refreshAccount);
+  if (typeof uni !== 'undefined' && typeof uni.$on === 'function') {
+    if (typeof uni.$off === 'function') uni.$off('med-sync-remote-applied', onRemoteSyncApplied);
+    uni.$on('med-sync-remote-applied', onRemoteSyncApplied);
+  }
 });
 
 onUnmounted(() => {
   if (unsubscribeAccount) { unsubscribeAccount(); unsubscribeAccount = null; }
+  if (typeof uni !== 'undefined' && typeof uni.$off === 'function') uni.$off('med-sync-remote-applied', onRemoteSyncApplied);
 });
 </script>
 

@@ -594,6 +594,8 @@ function openDetail(id) {
   uni.navigateTo({ url: '/pages/exp-detail/exp-detail?id=' + id });
 }
 
+function onRemoteSyncApplied() { reload(); }
+
 onShow(async () => {
   if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
   if (globalThis.__medExpJumpDate) {
@@ -602,12 +604,19 @@ onShow(async () => {
     tab.value = 'day';
   }
   if (globalThis.__medExpTab) { tab.value = globalThis.__medExpTab; globalThis.__medExpTab = ''; }
+  if (typeof uni !== 'undefined' && typeof uni.$on === 'function') {
+    if (typeof uni.$off === 'function') uni.$off('med-sync-remote-applied', onRemoteSyncApplied);
+    uni.$on('med-sync-remote-applied', onRemoteSyncApplied);
+  }
   reload();
   restoreTimer();
 });
 
 onHide(() => { stopTicker(); });
-onUnmounted(() => { stopTicker(); });
+onUnmounted(() => {
+  stopTicker();
+  if (typeof uni !== 'undefined' && typeof uni.$off === 'function') uni.$off('med-sync-remote-applied', onRemoteSyncApplied);
+});
 </script>
 
 <style scoped>

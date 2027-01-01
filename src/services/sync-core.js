@@ -747,6 +747,15 @@ export function mergeAll(local, remoteRecords, now) {
   return { merged, records, removedDocModules, removedDocs, chunkWrites };
 }
 
+// 远端 user_sync 元数据轻量签名（只含 module + updated_at，用于轮询判断云端是否有变化，不拉取大字段）
+export function remoteMetaSignature(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && typeof r.module === 'string' && r.module)
+    .map((r) => r.module + '@' + String(r.updated_at || ''))
+    .sort()
+    .join('|');
+}
+
 export function deepEqual(a, b) {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -809,5 +818,6 @@ export default {
   mergeScheduleSettings,
   normalizeRemoteRecords,
   mergeAll,
+  remoteMetaSignature,
   deepEqual,
 };

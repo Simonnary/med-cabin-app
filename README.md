@@ -13,11 +13,13 @@ GitHub 仓库：<https://github.com/Simonnary/med-cabin-app> ｜ 安装包下载
 
 | 版本 | 下载文件 | 怎么装 |
 | --- | --- | --- |
-| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.4.1.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起，v0.3.1 起设置页有「自动更新」开关） |
-| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.4.1.apk`（约 590 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
+| Windows 桌面端（x64，便携版） | `med-cabin-desktop-win-x64-v0.4.2.zip`（约 110 MB） | 解压到任意目录 → 双击 `MED小屋.exe`。程序未做代码签名，若 Windows 弹「已保护你的电脑」，点「更多信息 → 仍要运行」；绿色便携，免安装、不改注册表；支持应用内自动更新（v0.2.0 起，v0.3.1 起设置页有「自动更新」开关） |
+| 安卓端（Android 7.0 / API 24 及以上） | `med-cabin-android-v0.4.2.apk`（约 590 KB，包内只有界面与逻辑，教材 / 题库 / 页图联网从云端读取） | 把 APK 传到手机后点击安装，首次需在系统里允许「安装未知来源应用」 |
 | 网页版（H5，免安装） | <https://med-cabin-d4ge2uvfy41e2e806-1584943889.tcloudbaseapp.com/> | 浏览器直接打开（微信 / QQ 内置浏览器会拦截该域名，请复制到系统浏览器） |
 
 > 三个版本是同一套代码。安装后**刷题 / 教材知识库 / 实验 / 文献检索打开即用**；**AI 问答、标题翻译、AI 解读**有两种用法：填入你自己的大模型 API Key（`我的 → 设置 → AI 模型设置`，火山方舟 / 智谱 / DeepSeek 均可），或打开「云端代理」并填入**代理口令**（关注作者公众号并发送「小程序API」获取，免自备 Key）。
+
+**v0.4.2 更新（多端自动拉取）**：登录账号后 APP 三端（H5 / Windows 桌面 / 安卓）每 45 秒轻量检查云端 `user_sync` 的 `module + updated_at` 签名（只拉小字段，不拉取大片段），并在窗口聚焦 / 页面重新可见 / 网络恢复 / App 切回前台时立即检查（5 秒节流）；只有云端确实变化才执行完整同步（拉取→合并→写回→上传本机差异），合并后把 `remoteSig` 存入本机同步状态避免自己上传触发重复拉取；远端变更写回后通知知识库、实验、文献速递、我的、刷题页面自动刷新，无需重启或手动点「立即同步」。
 
 **v0.4.1 更新（四端实验日程同步 + 桌面端自动更新修复）**：① 四端同步新增实验日程三模块：`schedule_custom`（自建流程卡片）、`schedule_days`（每日日程）、`schedule_settings`（提醒/自动下一步/震动设置），与资料库、错题/收藏/战绩/每日笔记、非敏感设置一起四端互通（小程序 0.9.6 + 本版 APP 三端；本机活动计时不同步）。② **修复桌面端自动更新点击「立即重启」后不重启、版本不更新**：Electron 退出时会回收直接 spawn 的子进程导致 PowerShell 更新脚本被终止；现改为经 `cmd.exe /c start` 启动独立 PowerShell 进程，并增加 `robocopy` 返回码检查与 `%TEMP%/medcabin-update.log` 失败日志。③ 桌面端需手动覆盖安装一次本版（v0.3.1/v0.4.0 旧客户端的更新脚本本身有缺陷），之后版本可正常自动更新。
 
@@ -96,7 +98,7 @@ med-cabin-app/
 ├─ deploy/cloudbase-policy.rego # CloudBase 网关匿名只读策略（见「首次使用配置」）
 ├─ deploy/user-sync.sql        # 账号云同步 PG 表 user_sync + GRANT + RLS 策略（逐条执行，见「账号与同步」）
 ├─ deploy/user-sync-pairing.sql # 小程序绑定码表 sync_pair_codes、绑定关系 sync_bindings、分片暂存 sync_stage + RLS
-├─ tests/run.mjs               # Node 离线回归测试（67 项）
+├─ tests/run.mjs               # Node 离线回归测试（69 项）
 ├─ tests/fixtures/sample-note.txt
 ├─ vite.config.js              # 开发代理（/__proxy/<host> → https://<host>，绕过浏览器跨域）
 └─ package.json
@@ -229,6 +231,8 @@ pwsh -File android/build.ps1    # 可加 -Version 0.2.0
 | `settings` | **仅非敏感设置**：provider / model / homeModules / moduleOrder / updatedAt | 取 updatedAt 较新一侧；写入本机时保留本机 apiKey / keys / proxyToken / cloudProxy / baseUrl |
 
 **普通同步模块绝不同步**：API Key、密钥表 `keys`、云端代理口令 `proxyToken`、EasyScholar SecretKey、云端接入密钥、资料原文件（PDF/图片）、页图/预生成题库等缓存、实验日程与计时状态。这些字段不会出现在上面的同步快照与云端记录中（有单测断言）。
+
+**多端自动拉取（2027-01-01 新增）**：登录后 APP 三端每 45 秒轻量查询 `user_sync` 的 `module + updated_at` 签名（只取小字段，不拉取大片段），并在窗口聚焦 / 页面重新可见 / 网络恢复 / App 切回前台时立即检查（5 秒节流）；只有云端签名与上次同步不一致才执行完整拉取合并，合并写回本机后将 `remoteSig` 存入 `med_sync_state_v1`，避免自己上传引起的 `updated_at` 变化触发重复拉取；远端数据写回后通过 `uni.$emit('med-sync-remote-applied')` 通知知识库 / 实验 / 文献速递 / 我的 / 刷题页面刷新。
 
 **API 配置加密同步（同步密码端到端加密）**：AI 服务商 / 模型 / Base URL / API Key / 多服务商 `keys` / 云端代理开关与口令 / EasyScholar SecretKey 走独立的 `api_creds` 模块——上传前在本机用用户设置的「同步密码」经 PBKDF2-SHA256（120,000 次迭代 + 随机 16 字节 salt）派生 AES-256-GCM 密钥加密，云端只保存 `{ v, alg, kdf, iter, salt, iv, ct, updatedAt }` 密文，不保存明文，详见下文「API 配置加密同步」。
 

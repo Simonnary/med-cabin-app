@@ -116,7 +116,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import quiz from '../../core/utils/quiz.js';
 import store from '../../core/utils/store.js';
@@ -376,9 +376,21 @@ function previewImage() {
   if (pageImageUrl.value) uni.previewImage({ urls: [pageImageUrl.value], current: pageImageUrl.value });
 }
 
+function onRemoteSyncApplied() {
+  if (step.value === 'home') refreshHome();
+}
+
 onShow(async () => {
   if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
+  if (typeof uni !== 'undefined' && typeof uni.$on === 'function') {
+    if (typeof uni.$off === 'function') uni.$off('med-sync-remote-applied', onRemoteSyncApplied);
+    uni.$on('med-sync-remote-applied', onRemoteSyncApplied);
+  }
   if (step.value === 'home') refreshHome();
+});
+
+onUnmounted(() => {
+  if (typeof uni !== 'undefined' && typeof uni.$off === 'function') uni.$off('med-sync-remote-applied', onRemoteSyncApplied);
 });
 </script>
 

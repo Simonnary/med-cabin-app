@@ -1,4 +1,6 @@
 <script>
+import sync from './services/sync.js';
+
 export default {
   // 核心模块（cloud-kb / journal-rank / literature-oa）用 getApp().globalData.cloudReady 判断云端是否就绪；
   // APP / H5 端没有微信云开发 SDK，但可以通过 CloudBase HTTP 网关访问，所以这里直接标记为已就绪。
@@ -10,7 +12,10 @@ export default {
   onLaunch: function () {
     console.log('[MED小屋] App launch');
   },
-  onShow: function () {},
+  onShow: function () {
+    // 从后台/其它应用切回前台时检查云端是否有新变更（已登录且已初始化时生效，2 秒节流）
+    try { sync.requestRemotePull(); } catch (e) { /* ignore */ }
+  },
   onHide: function () {},
 };
 </script>

@@ -4,6 +4,8 @@
 // 同步内容：资料元数据+文字片段、问答历史、错题/收藏/战绩、每日笔记、反馈记录、非敏感设置、实验日程（自建流程卡片/每日日程步骤/日程设置）。
 // API 配置（AI 服务商/模型/API Key/代理口令/EasyScholar Key）单独走「同步密码」端到端加密：
 // 本机 AES-256-GCM 加密后以 api_creds 模块上传，云端只存密文；登录且本机已解锁时自动同步，无明文密钥出本机。
+// 多端自动拉取：登录后每 45 秒轻量检查 user_sync 的 module/updated_at 签名，并在窗口聚焦 / 页面重新可见 / 网络恢复时
+// 立即检查（5 秒节流）；只有云端 updated_at 变化才执行完整拉取合并，并通过 uni 事件通知页面刷新。
 import { getCloudConfig } from '../platform/cloud.js';
 import { setStorageChangeHook } from '../platform/storage.js';
 import store from '../core/utils/store.js';
@@ -13,7 +15,7 @@ import {
   KEYS, SYNCED_KEYS, CREDS_MODULE, normalizeTombstones, localKeysOf, detectLocalDeletions,
   normalizeRemoteRecords, mergeAll, deepEqual, sanitizeSettings, generatePairCode,
   collectSecrets, hasSecrets, hashSecrets, canonicalSecrets, isCredBlob, decideCredsAction,
-  settingsPatchFromSecrets,
+  settingsPatchFromSecrets, remoteMetaSignature,
 } from './sync-core.js';
 import { createKeyMaterial, encryptCreds, decryptCreds, decryptWithPassphrase } from './cred-crypto.js';
 
@@ -34,6 +36,14 @@ let syncPromise = null;
 let watchTimer = null;
 let lastSig = '';
 let forceCredsUpload = false;
+// 多端自动拉取（轻量轮询 + 聚焦/可见/联网事件触发）
+const REMOTE_POLL_MS = 45000;
+const REMOTE_EVENT_MIN_GAP_MS = 5000;
+let remotePollTimer = null;
+let remoteCheckPromise = null;
+let lastRemoteCheckAt = 0;
+let remoteListenersBound = false;
+let remoteSig = '';
 
 // API 加密同步的本机缓存（都不进入同步键、不参与触发上传）：
 // - 上次成功同步时的配置哈希 / 时间戳（按账号 UID 隔离）
@@ -130,6 +140,7 @@ function startWatcher() {
       schedulePush();
     }
   }, 4000);
+  startRemotePullWatcher();
 }
 
 function stopWatcher() {
@@ -137,7 +148,115 @@ function stopWatcher() {
     clearInterval(watchTimer);
     watchTimer = null;
   }
+  stopRemotePullWatcher();
   lastSig = '';
+}
+
+// ---------- 多端自动拉取（远端变更检测 + 页面事件通知） ----------
+function onRemoteFocus() { triggerRemoteCheck(); }
+function onRemoteVisibility() {
+  try {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') triggerRemoteCheck();
+  } catch (e) { triggerRemoteCheck(); }
+}
+function onRemoteOnline() { triggerRemoteCheck(); }
+
+function bindRemotePullEvents() {
+  if (remoteListenersBound) return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  try {
+    window.addEventListener('focus', onRemoteFocus);
+    window.addEventListener('online', onRemoteOnline);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onRemoteVisibility);
+    }
+    remoteListenersBound = true;
+  } catch (e) { /* ignore */ }
+}
+
+function unbindRemotePullEvents() {
+  if (!remoteListenersBound) return;
+  try {
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('focus', onRemoteFocus);
+      window.removeEventListener('online', onRemoteOnline);
+    }
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onRemoteVisibility);
+    }
+  } catch (e) { /* ignore */ }
+  remoteListenersBound = false;
+}
+
+function startRemotePullWatcher() {
+  if (remotePollTimer) return;
+  bindRemotePullEvents();
+  remotePollTimer = setInterval(() => {
+    if (!state.loggedIn || suppress || state.syncing) return;
+    pullRemoteIfChanged().catch(() => { /* 自动拉取失败静默，下次轮询/聚焦重试 */ });
+  }, REMOTE_POLL_MS);
+}
+
+function stopRemotePullWatcher() {
+  if (remotePollTimer) {
+    clearInterval(remotePollTimer);
+    remotePollTimer = null;
+  }
+  unbindRemotePullEvents();
+  lastRemoteCheckAt = 0;
+}
+
+function triggerRemoteCheck(minGapMs) {
+  if (!state.loggedIn || suppress || state.syncing) return;
+  const gap = typeof minGapMs === 'number' ? minGapMs : REMOTE_EVENT_MIN_GAP_MS;
+  if (Date.now() - lastRemoteCheckAt < gap) return;
+  pullRemoteIfChanged().catch(() => { /* 静默失败，下次重试 */ });
+}
+
+function emitRemoteApplied(payload) {
+  try {
+    if (typeof uni !== 'undefined' && typeof uni.$emit === 'function') uni.$emit('med-sync-remote-applied', payload);
+  } catch (e) { /* ignore */ }
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('med-sync-remote-applied', { detail: payload }));
+    }
+  } catch (e) { /* ignore */ }
+}
+
+// 轻量检查远端 updated_at 签名（只拉 module/updated_at 小字段）：有变化才执行完整同步；
+// 本机没有改动时不会产生上传。定时轮询 / 窗口聚焦 / 页面重新可见 / 网络恢复 / App onShow 调用。
+export async function pullRemoteIfChanged() {
+  if (!state.loggedIn || !state.uid) return { ok: false, skipped: 'not-logged-in' };
+  if (syncPromise) return { ok: false, skipped: 'syncing' };
+  if (remoteCheckPromise) return remoteCheckPromise;
+  remoteCheckPromise = (async () => {
+    const token = await auth.getAccessToken();
+    if (!token) return { ok: false, skipped: 'no-token' };
+    const meta = await fetchRemoteMeta(token, state.uid);
+    lastRemoteCheckAt = Date.now();
+    const sig = remoteMetaSignature(meta);
+    if (sig === remoteSig) return { ok: true, changed: false };
+    const summary = await syncNow();
+    const payload = {
+      at: Date.now(),
+      pushed: (summary && summary.pushed) || [],
+      removed: (summary && summary.removed) || [],
+      counts: (summary && summary.counts) || null,
+    };
+    emitRemoteApplied(payload);
+    return { ok: true, changed: true, summary };
+  })();
+  try {
+    return await remoteCheckPromise;
+  } finally {
+    remoteCheckPromise = null;
+  }
+}
+
+// 供 App.vue onShow 等前台恢复场景调用（带 2 秒节流，避免启动阶段重复请求）
+export function requestRemotePull() {
+  triggerRemoteCheck(2000);
 }
 
 function notify() {
@@ -205,7 +324,10 @@ export async function initSync() {
   });
   try {
     const saved = wx.getStorageSync(KEYS.state);
-    if (saved && typeof saved === 'object' && saved.lastSyncAt) state.lastSyncAt = Number(saved.lastSyncAt) || 0;
+    if (saved && typeof saved === 'object') {
+      if (saved.lastSyncAt) state.lastSyncAt = Number(saved.lastSyncAt) || 0;
+      if (typeof saved.remoteSig === 'string') remoteSig = saved.remoteSig;
+    }
   } catch (e) { /* ignore */ }
   if (hasSavedSessionHint()) {
     try {
@@ -266,6 +388,8 @@ export async function logout() {
   state.lastError = '';
   state.creds = { status: 'off', error: '', updatedAt: 0 };
   forceCredsUpload = false;
+  remoteSig = '';
+  lastRemoteCheckAt = 0;
   try { wx.removeStorageSync(KEYS.state); } catch (e) { /* ignore */ }
   notify();
 }
@@ -540,7 +664,14 @@ function restRequest(method, url, token, body, extraHeaders) {
 
 async function fetchRemoteRows(token, uid) {
   const cfg = getCloudConfig();
-  const url = cfg.gateway + '/v1/rdb/rest/user_sync?select=module,data&user_id=eq.' + encodeURIComponent(uid) + '&order=module.asc';
+  const url = cfg.gateway + '/v1/rdb/rest/user_sync?select=module,data,updated_at&user_id=eq.' + encodeURIComponent(uid) + '&order=module.asc';
+  const rows = await restRequest('GET', url, token);
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function fetchRemoteMeta(token, uid) {
+  const cfg = getCloudConfig();
+  const url = cfg.gateway + '/v1/rdb/rest/user_sync?select=module,updated_at&user_id=eq.' + encodeURIComponent(uid) + '&order=module.asc';
   const rows = await restRequest('GET', url, token);
   return Array.isArray(rows) ? rows : [];
 }
@@ -578,6 +709,7 @@ export function syncNow() {
       if (!token) throw new Error('登录状态已过期，请重新登录');
       const now = Date.now();
       const rows = await fetchRemoteRows(token, state.uid);
+      const fetchedRemoteSig = remoteMetaSignature(rows);
       const remoteRecords = normalizeRemoteRecords(rows);
 
       // 先处理端到端加密的 API 配置：远端更新时先解密写回本机设置，再参与后面的合并与上传
@@ -632,8 +764,19 @@ export function syncNow() {
 
       state.lastSyncAt = now;
       state.lastError = '';
+      // 更新远端 updated_at 签名（有上传时重新取一次轻量元数据，避免自己写入的更新触发下一次定时拉取）
+      let finalRemoteSig = fetchedRemoteSig;
+      if (pushed.length || removed.length) {
+        try {
+          finalRemoteSig = remoteMetaSignature(await fetchRemoteMeta(token, state.uid));
+        } catch (e) {
+          finalRemoteSig = '';
+        }
+      }
+      remoteSig = finalRemoteSig;
+      lastRemoteCheckAt = Date.now();
       try {
-        wx.setStorageSync(KEYS.state, { lastSyncAt: now, lastKeys: localKeysOf(merged) });
+        wx.setStorageSync(KEYS.state, { lastSyncAt: now, lastKeys: localKeysOf(merged), remoteSig: remoteSig });
       } catch (e) { /* ignore */ }
       lastSig = computeDataSignature();
       return {
@@ -671,6 +814,8 @@ export default {
   loginWithCode,
   logout,
   syncNow,
+  pullRemoteIfChanged,
+  requestRemotePull,
   requestPush,
   createPairCode,
   setupCreds,
