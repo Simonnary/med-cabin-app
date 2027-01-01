@@ -10,6 +10,12 @@
       <text class="ask-go">去提问 ›</text>
     </view>
 
+    <view class="search-entry" @click="openSearch">
+      <text class="search-entry-icon">⌕</text>
+      <text class="search-entry-ph">搜索要点、病例、实验、技能或资料</text>
+      <text class="search-entry-go">搜索 ›</text>
+    </view>
+
     <view class="seg">
       <view class="seg-item" :class="{ 'seg-item-on': tab === 'cloud' }" @click="tab = 'cloud'">云端教材 {{ cloudCount }}</view>
       <view class="seg-item" :class="{ 'seg-item-on': tab === 'local' }" @click="tab = 'local'">我的资料库 {{ docs.length }}</view>
@@ -121,6 +127,10 @@ function openChat() {
   uni.navigateTo({ url: '/pages/chat/chat' });
 }
 
+function openSearch() {
+  uni.navigateTo({ url: '/pages/search/search' });
+}
+
 function askBook(b) {
   globalThis.__medPendingScope = b.id;
   uni.navigateTo({ url: '/pages/chat/chat' });
@@ -179,6 +189,10 @@ onUnmounted(() => {
 .ask-title { font-size: 30rpx; font-weight: 700; color: #ffffff; }
 .ask-entry .muted { color: rgba(255, 255, 255, 0.85); }
 .ask-go { font-size: 24rpx; font-weight: 600; color: #ffffff; flex-shrink: 0; }
+.search-entry { display: flex; align-items: center; gap: 12rpx; background: #ffffff; border-radius: 22rpx; padding: 20rpx 24rpx; margin-bottom: 20rpx; box-shadow: 0 4rpx 16rpx rgba(31, 35, 41, 0.04); }
+.search-entry-icon { font-size: 32rpx; color: #8a8f98; }
+.search-entry-ph { flex: 1; min-width: 0; font-size: 26rpx; color: #8a8f98; }
+.search-entry-go { font-size: 24rpx; font-weight: 600; color: #5b5bd6; flex-shrink: 0; }
 .search-box { margin-top: 20rpx; }
 .search-box .input { background: #ffffff; box-shadow: 0 4rpx 16rpx rgba(31, 35, 41, 0.04); }
 .hint { margin: 14rpx 4rpx 16rpx; }

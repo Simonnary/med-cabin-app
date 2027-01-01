@@ -19,6 +19,14 @@
             <view class="source-count">{{ s.count }} {{ s.unit }}</view>
           </view>
         </view>
+        <view class="chapter-entry" @click="goChapterBank">
+          <text class="chapter-entry-icon">📖</text>
+          <view class="grow">
+            <view class="chapter-entry-title">章节题库</view>
+            <view class="muted">{{ chapterSummary }}</view>
+          </view>
+          <text class="chapter-entry-go">去选择 ›</text>
+        </view>
       </view>
 
       <view class="card">
@@ -50,7 +58,7 @@
       </view>
 
       <view v-else-if="question" class="card question-card">
-        <view class="q-source">{{ question.subjectName || question.bookName || '' }} · {{ question.pointTitle || '' }}</view>
+        <view class="q-source">{{ question.subjectName || question.bookName || '' }}<text v-if="question.chapterName"> · {{ question.chapterName }}</text><text v-else-if="question.pointTitle"> · {{ question.pointTitle }}</text></view>
         <view class="q-text">{{ question.question }}</view>
 
         <view class="options">
@@ -108,7 +116,7 @@
         <view class="section-title">最近错题（{{ wrongCount }} 道）</view>
         <view v-for="(w, wi) in wrongList" :key="wi" class="wrong-item">
           <view class="wrong-q">{{ w.question }}</view>
-          <view class="muted">{{ w.subjectName }} · {{ w.pointTitle }}</view>
+          <view class="muted">{{ w.subjectName }} · {{ w.chapterName || w.pointTitle }}</view>
         </view>
       </view>
     </template>
@@ -117,7 +125,7 @@
 
 <script setup>
 import { ref, computed, onUnmounted } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import quiz from '../../core/utils/quiz.js';
 import store from '../../core/utils/store.js';
 import cloudKb from '../../core/utils/cloud-kb.js';
@@ -135,9 +143,22 @@ const accuracy = ref(0);
 const pointCount = ref(0);
 const cloudBookCount = ref(0);
 const qbankBookCount = ref(0);
+const localBankCount = ref(0);
 const libDocCount = ref(0);
 const wrongCount = ref(0);
 const favCount = ref(0);
+
+// chapter bank
+const chapterSubjectId = ref('');
+const chapterSubjectName = ref('');
+const chapterId = ref('');
+const chapterName = ref('');
+const chapterSummary = computed(() => {
+  const outline = quiz.getChapterOutline();
+  let chapters = 0;
+  outline.forEach((s) => { chapters += (s.chapters || []).length; });
+  return '按学科 / ' + chapters + ' 个章节练习 · 共 ' + (localBankCount.value || quiz.getLocalBankCount()) + ' 道原创题';
+});
 
 // playing
 const index = ref(0);
@@ -164,6 +185,7 @@ let timerId = null;
 let startTime = 0;
 let wrongPool = null;
 let favPool = null;
+let chapterPool = null;
 
 const sources = computed(() => [
   { id: 'cloudkb', name: '云端教材', count: cloudBookCount.value, unit: '本' },
@@ -186,6 +208,7 @@ function refreshHome() {
   pointCount.value = quiz.allPoints().length;
   cloudBookCount.value = cloudKb.bankBookCount('textbook');
   qbankBookCount.value = cloudKb.bankBookCount('qbank');
+  localBankCount.value = quiz.getLocalBankCount();
   libDocCount.value = (store.getDocs() || []).filter((d) => d.chunkCount > 0).length;
   wrongCount.value = quiz.getWrong().length;
   favCount.value = quiz.getFav().length;
@@ -196,6 +219,34 @@ function setSource(id) {
   if (id === 'cloudkb' || id === 'qbank') {
     try { quiz.prefetchFromBank(id === 'qbank' ? 'qbank' : 'textbook'); } catch (e) { /* ignore */ }
   }
+}
+
+function goChapterBank() {
+  uni.navigateTo({ url: '/pages/quiz-bank/quiz-bank' });
+}
+
+function decodeOpt(v) {
+  const s = String(v || '');
+  try { return decodeURIComponent(s); } catch (e) { return s; }
+}
+
+function startChapterRound() {
+  const pool = quiz.randomChapterQuestions(chapterSubjectId.value, chapterId.value, 50);
+  if (!pool.length) {
+    uni.showToast({ title: '该章节暂无题目', icon: 'none' });
+    step.value = 'home';
+    return;
+  }
+  stopTimer();
+  chapterPool = pool;
+  index.value = 0;
+  total.value = pool.length;
+  correctCount.value = 0;
+  streak.value = 0;
+  bestStreak.value = 0;
+  startTime = Date.now();
+  step.value = 'playing';
+  nextQuestion();
 }
 
 function stopTimer() {
@@ -253,7 +304,7 @@ function judge(chosen) {
     }
   } else if (!isCorrect && chosen >= 0) {
     quiz.addWrong({
-      subjectId: q.subjectId, subjectName: q.subjectName, pointTitle: q.pointTitle,
+      subjectId: q.subjectId, subjectName: q.subjectName, chapterName: q.chapterName || '', pointTitle: q.pointTitle,
       question: q.question, options: q.options, answerIndex: q.answerIndex, myAnswer: chosen,
       explanation: q.explanation, pointContent: q.pointContent, pageImage: q.pageImage, page: q.page,
       source: q.source, bookName: q.bookName || '', docId: q.docId || '', pageSet: q.pageSet || '',
@@ -285,7 +336,11 @@ async function nextQuestion() {
   try {
     let q = null;
     const settings = store.getSettings();
-    if (source.value === 'wrong') {
+    if (source.value === 'chapter') {
+      if (!chapterPool || !chapterPool.length) { loadingQ.value = false; uni.showToast({ title: '该章节暂无题目', icon: 'none' }); goHome(); return; }
+      if (index.value >= chapterPool.length) { loadingQ.value = false; finishRound(); return; }
+      q = chapterPool[index.value];
+    } else if (source.value === 'wrong') {
       if (!wrongPool) {
         wrongPool = quiz.randomWrong(total.value);
         if (!wrongPool.length) { stopTimer(); uni.showToast({ title: '错题本已清空 🎉', icon: 'none' }); goHome(); return; }
@@ -321,9 +376,14 @@ async function nextQuestion() {
 }
 
 function startRound() {
+  if (source.value === 'chapter' && chapterId.value) {
+    startChapterRound();
+    return;
+  }
   stopTimer();
   wrongPool = null;
   favPool = null;
+  chapterPool = null;
   index.value = 0;
   total.value = quiz.ROUND_SIZE;
   correctCount.value = 0;
@@ -352,8 +412,16 @@ function goHome() {
   stopTimer();
   wrongPool = null;
   favPool = null;
+  chapterPool = null;
   question.value = null;
   timeLeft.value = quiz.QUESTION_TIMEOUT;
+  if (source.value === 'chapter') {
+    source.value = 'cloudkb';
+    chapterSubjectId.value = '';
+    chapterSubjectName.value = '';
+    chapterId.value = '';
+    chapterName.value = '';
+  }
   step.value = 'home';
   refreshHome();
 }
@@ -367,7 +435,7 @@ function toggleFav() {
     uni.showToast({ title: '已取消收藏', icon: 'none' });
   } else {
     quiz.addFav({
-      subjectId: q.subjectId, subjectName: q.subjectName, pointTitle: q.pointTitle,
+      subjectId: q.subjectId, subjectName: q.subjectName, chapterName: q.chapterName || '', pointTitle: q.pointTitle,
       question: q.question, options: q.options, answerIndex: q.answerIndex, explanation: q.explanation,
       pointContent: q.pointContent, pageImage: q.pageImage, page: q.page, source: q.source,
       bookName: q.bookName || '', docId: q.docId || '', pageSet: q.pageSet || '',
@@ -385,6 +453,18 @@ function previewImage() {
 function onRemoteSyncApplied() {
   if (step.value === 'home') refreshHome();
 }
+
+onLoad((options) => {
+  const opts = options || {};
+  if (opts.source === 'chapter' && opts.chapterId) {
+    source.value = 'chapter';
+    chapterSubjectId.value = opts.subjectId || '';
+    chapterSubjectName.value = decodeOpt(opts.subjectName);
+    chapterId.value = opts.chapterId || '';
+    chapterName.value = decodeOpt(opts.chapterName);
+    startChapterRound();
+  }
+});
 
 onShow(async () => {
   if (globalThis.__medBoot) { try { await globalThis.__medBoot; } catch (e) { /* ignore */ } }
@@ -407,6 +487,10 @@ onUnmounted(() => {
 .source-on { background: #eef0ff; border-color: #5b5bd6; }
 .source-name { font-size: 26rpx; font-weight: 600; color: #1f2329; }
 .source-count { font-size: 22rpx; color: #6b7280; margin-top: 6rpx; }
+.chapter-entry { display: flex; align-items: center; gap: 14rpx; margin-top: 18rpx; background: #fafbff; border: 1rpx solid #e8eaf6; border-radius: 18rpx; padding: 18rpx 20rpx; }
+.chapter-entry-icon { font-size: 34rpx; }
+.chapter-entry-title { font-size: 27rpx; font-weight: 600; color: #1f2329; }
+.chapter-entry-go { font-size: 24rpx; font-weight: 600; color: #5b5bd6; flex-shrink: 0; }
 .stat-grid { display: flex; }
 .stat { flex: 1; text-align: center; }
 .stat-num { font-size: 40rpx; font-weight: 700; color: #5b5bd6; }

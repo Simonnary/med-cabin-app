@@ -3,7 +3,8 @@ import __mod1_llm from './llm.js';
 import __mod2_page_images from './page-images.js';
 import __mod3_cloud_kb from './cloud-kb.js';
 import __mod4_features from './features.js';
-import __mod5_data_subjects from '../data/subjects.js';
+import __mod5_data_quiz_bank from '../data/quiz-bank.js';
+import __mod6_data_subjects from '../data/subjects.js';
 
 // utils/quiz.js — 刷题小游戏：出题、判分、错题本、战绩
 const store = __mod0_store;
@@ -11,7 +12,8 @@ const llm = __mod1_llm;
 const pageImages = __mod2_page_images;
 const cloudKb = __mod3_cloud_kb;
 const features = __mod4_features;
-const { SUBJECTS } = __mod5_data_subjects;
+const quizBank = __mod5_data_quiz_bank;
+const { SUBJECTS } = __mod6_data_subjects;
 
 const WRONG_KEY = 'med_quiz_wrong_v1';
 const FAV_KEY = 'med_quiz_fav_v1';
@@ -436,9 +438,10 @@ function reviewWrongCorrect(id) {
   return { mastered: false, remaining: list.length };
 }
 
-// 从错题本随机抽 n 题
-function randomWrong(n) {
-  const list = getWrong();
+// 从错题本随机抽 n 题（可按学科名筛选）
+function randomWrong(n, subjectName) {
+  let list = getWrong();
+  if (subjectName) list = list.filter(function (q) { return q.subjectName === subjectName; });
   if (!list.length) return [];
   const shuffled = list.slice().sort(function () { return Math.random() - 0.5; });
   return shuffled.slice(0, Math.min(n, shuffled.length));
@@ -473,11 +476,35 @@ function removeFav(questionText) {
   store.write(FAV_KEY, list);
 }
 
-function randomFav(n) {
-  const list = getFav();
+function randomFav(n, subjectName) {
+  let list = getFav();
+  if (subjectName) list = list.filter(function (q) { return q.subjectName === subjectName; });
   if (!list.length) return [];
   const shuffled = list.slice().sort(function () { return Math.random() - 0.5; });
   return shuffled.slice(0, Math.min(n, shuffled.length));
+}
+
+// ---------- 本地章节化题库（原创题目，离线可用） ----------
+function getChapterOutline() {
+  return quizBank.getChapters();
+}
+
+function getLocalBankCount() {
+  return quizBank.getQuestions().length;
+}
+
+function getChapterQuestions(subjectId, chapterId) {
+  return quizBank.getQuestions().filter(function (q) {
+    if (subjectId && q.subjectId !== subjectId) return false;
+    if (chapterId && q.chapterId !== chapterId) return false;
+    return true;
+  });
+}
+
+function randomChapterQuestions(subjectId, chapterId, n) {
+  const pool = getChapterQuestions(subjectId, chapterId);
+  const shuffled = pool.slice().sort(function () { return Math.random() - 0.5; });
+  return shuffled.slice(0, Math.min(n || pool.length, shuffled.length));
 }
 
 // ---------- 战绩 ----------
@@ -531,6 +558,10 @@ export default {
   addFav: addFav,
   removeFav: removeFav,
   randomFav: randomFav,
+  getChapterOutline: getChapterOutline,
+  getLocalBankCount: getLocalBankCount,
+  getChapterQuestions: getChapterQuestions,
+  randomChapterQuestions: randomChapterQuestions,
   getStats: getStats,
   recordRound: recordRound,
 };

@@ -59,6 +59,18 @@
       "style": {
         "navigationBarTitleText": "MED小屋"
       }
+    },
+    {
+      "path": "pages/quiz-bank/quiz-bank",
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
+    },
+    {
+      "path": "pages/search/search",
+      "style": {
+        "navigationBarTitleText": "MED小屋"
+      }
     }
   ],
   "tabBar": {

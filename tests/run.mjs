@@ -335,6 +335,104 @@ check('战绩记录一局', () => {
   assert.equal(s.roundsPlayed, before + 1);
   assert.ok(s.bestStreak >= 5);
 });
+check('章节题库：11 学科 / 22 章节 / 66 道原创题，按章节取题与随机抽题', () => {
+  const outline = quiz.getChapterOutline();
+  assert.equal(outline.length, 11);
+  assert.equal(quiz.getLocalBankCount(), 66);
+  let chapterTotal = 0;
+  outline.forEach((s) => {
+    assert.ok(s.subjectId && s.subjectName && Array.isArray(s.chapters) && s.chapters.length > 0);
+    assert.equal(s.total, s.chapters.reduce((n, c) => n + c.count, 0));
+    chapterTotal += s.chapters.length;
+  });
+  assert.equal(chapterTotal, 22);
+  const first = outline[0];
+  const ch = first.chapters[0];
+  const qs = quiz.getChapterQuestions(first.subjectId, ch.id);
+  assert.equal(qs.length, ch.count);
+  assert.ok(qs.every((q) => q.subjectId === first.subjectId && q.subjectName === first.subjectName && q.chapterId === ch.id && q.chapterName === ch.name && q.source === 'qbank_local'));
+  assert.ok(qs[0].id && qs[0].question && Array.isArray(qs[0].options) && qs[0].options.length >= 2 && typeof qs[0].answerIndex === 'number' && qs[0].explanation);
+  const picked = quiz.randomChapterQuestions(first.subjectId, ch.id, 2);
+  assert.equal(picked.length, Math.min(2, ch.count));
+  assert.equal(new Set(picked.map((q) => q.question)).size, picked.length);
+  assert.equal(quiz.getChapterQuestions('__none__', '__none__').length, 0);
+  assert.equal(quiz.randomChapterQuestions('__none__', '__none__', 5).length, 0);
+});
+await checkAsync('全局搜索：要点 / 病例 / 实验 / 技能 / 我的资料库分组命中与数量限制', async () => {
+  const globalSearch = (await import('../src/core/utils/global-search.js')).default;
+  const empty = globalSearch.searchAll('   ');
+  assert.equal(empty.total, 0);
+  assert.deepEqual(empty.points, []);
+  assert.deepEqual(empty.cases, []);
+  assert.deepEqual(empty.experiments, []);
+  assert.deepEqual(empty.skills, []);
+  assert.deepEqual(empty.docs, []);
+  assert.deepEqual(globalSearch.tokensOf('肺炎， 链球菌 肺炎'), ['肺炎', '链球菌']);
+  const pneu = globalSearch.searchAll('肺炎');
+  assert.ok(pneu.points.length > 0 && pneu.cases.length > 0);
+  assert.equal(pneu.total, pneu.points.length + pneu.cases.length + pneu.experiments.length + pneu.skills.length + pneu.docs.length);
+  const pt = pneu.points[0];
+  assert.ok(pt.subjectId && pt.subjectName && pt.no >= 1 && pt.title && pt.snippet);
+  const cs = pneu.cases[0];
+  assert.ok(cs.id && cs.title && cs.summary);
+  const pcr = globalSearch.searchAll('PCR');
+  assert.ok(pcr.experiments.length > 0 && pcr.skills.length > 0);
+  assert.ok(pcr.experiments[0].id && pcr.experiments[0].title && pcr.experiments[0].summary);
+  assert.ok(pcr.skills[0].id && pcr.skills[0].title && pcr.skills[0].summary);
+  const cpr = globalSearch.searchAll('心肺复苏');
+  assert.ok(cpr.skills.length > 0);
+  const limited = globalSearch.searchAll('肺炎', { pointsLimit: 1, casesLimit: 1, expLimit: 1, skillsLimit: 1, docsLimit: 1 });
+  assert.ok(limited.points.length <= 1 && limited.cases.length <= 1 && limited.experiments.length <= 1 && limited.skills.length <= 1 && limited.docs.length <= 1);
+  assert.equal(limited.total, limited.points.length + limited.cases.length + limited.experiments.length + limited.skills.length + limited.docs.length);
+
+  const docId = 'doc_global_search_test';
+  store.addDoc({ id: docId, name: '全局搜索测试资料.pdf', ext: 'pdf', kind: 'pdf', size: 100, path: '', createdAt: Date.now(), status: 'ready', charCount: 20, chunkCount: 1 });
+  store.saveChunks(docId, [{ index: 0, page: 12, text: '肺炎链球菌是社区获得性肺炎最常见的病原体。' }]);
+  try {
+    const withDoc = globalSearch.searchAll('肺炎链球菌');
+    assert.ok(withDoc.docs.length > 0);
+    const hit = withDoc.docs.find((d) => d.id === docId);
+    assert.ok(hit, '应命中我的资料库片段');
+    assert.equal(hit.name, '全局搜索测试资料.pdf');
+    assert.equal(hit.page, '第 12 页');
+    assert.ok(hit.snippet.includes('肺炎链球菌'));
+    assert.equal(hit.kind, 'chunk');
+    const titleHit = globalSearch.searchAll('全局搜索测试资料');
+    assert.ok(titleHit.docs.some((d) => d.id === docId && d.kind === 'title'));
+  } finally {
+    store.removeDoc(docId);
+  }
+});
+await checkAsync('章节题库 / 全局搜索页面与入口接线', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const pages = JSON.parse(read('pages.json')).pages.map((p) => p.path);
+  assert.ok(pages.includes('pages/quiz-bank/quiz-bank'));
+  assert.ok(pages.includes('pages/search/search'));
+  const quizSrc = read('pages/quiz/quiz.vue');
+  assert.ok(quizSrc.includes("import { onLoad, onShow } from '@dcloudio/uni-app'"));
+  assert.ok(quizSrc.includes("opts.source === 'chapter' && opts.chapterId") && quizSrc.includes('startChapterRound'));
+  assert.ok(quizSrc.includes('quiz.randomChapterQuestions(chapterSubjectId.value, chapterId.value, 50)'));
+  assert.ok(quizSrc.includes("source.value === 'chapter'") && quizSrc.includes('goChapterBank'));
+  assert.ok(quizSrc.includes("chapterName: q.chapterName || ''"));
+  assert.ok(quizSrc.includes("studyActivity.record('quiz', { correct: isCorrect })") && quizSrc.includes("studyActivity.record('quizRound')"));
+  const bankSrc = read('pages/quiz-bank/quiz-bank.vue');
+  assert.ok(bankSrc.includes('quiz.getChapterOutline()') && bankSrc.includes('source=chapter'));
+  const kbSrc = read('pages/kb/kb.vue');
+  assert.ok(kbSrc.includes('openSearch') && kbSrc.includes('/pages/search/search') && kbSrc.includes('搜索要点、病例、实验、技能或资料'));
+  const searchSrc = read('pages/search/search.vue');
+  assert.ok(searchSrc.includes('globalSearch.searchAll') && searchSrc.includes("HISTORY_KEY = 'med_subject_search_history_v1'"));
+  for (const label of ['核心要点', '临床思维病例', '生物实验', '技能自测', '我的资料库']) {
+    assert.ok(searchSrc.includes(label), '全局搜索页缺少分组：' + label);
+  }
+  const portSrc = fs.readFileSync(path.join(root, '..', 'scripts', 'port-core.mjs'), 'utf8');
+  for (const name of ["'library-search.js'", "'global-search.js'", "'quiz-bank.js'", "'cases.js'", "'skills.js'"]) {
+    assert.ok(portSrc.includes(name), 'port-core 未登记：' + name);
+  }
+});
 
 // ---------- 7. 文献速递纯函数 ----------
 group('literature 筛选 / 翻译解析 / 指标合并');

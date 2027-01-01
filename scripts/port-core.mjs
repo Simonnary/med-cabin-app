@@ -42,8 +42,10 @@ const UTILS = [
   'schedule.js',
   'study-activity.js',
   'study-sync.js',
+  'library-search.js',
+  'global-search.js',
 ];
-const DATA = ['cloud-kb.js', 'qbank.js', 'subjects.js', 'experiments.js', 'sop-templates.js'];
+const DATA = ['cloud-kb.js', 'qbank.js', 'subjects.js', 'experiments.js', 'sop-templates.js', 'quiz-bank.js', 'cases.js', 'skills.js'];
 
 // APP 端定制文件：这些模块在 APP 仓库里有小程序端没有的改动（v0.1.3：proxyToken 云端代理口令、
 // feedbackGuidance 纠正记忆注入、DEFAULT_SETTINGS.proxyToken 等）。重跑本脚本时不直接覆盖它们，
