@@ -4,6 +4,7 @@
 // 页面只负责展示，缓存读写、并发富化、保存流水线都在这里。
 import pubmed from '../core/utils/pubmed.js';
 import medicalTerms from '../core/utils/medical-terms.js';
+import literatureZh from '../core/utils/literature-zh.js';
 import literature from '../core/utils/literature.js';
 import journalRank from '../core/utils/journal-rank.js';
 import literatureOa from '../core/utils/literature-oa.js';
@@ -204,9 +205,18 @@ export async function resolveSearchQuery(keyword, settings) {
   if (/[a-z]{2,}/i.test(asciiPart)) {
     return { query: asciiPart, translated: false, via: 'ascii', display: asciiPart, terms: [asciiPart] };
   }
-  const dictTerms = dictEnglishTerms(kw);
-  if (dictTerms.length) {
-    return { query: buildEnglishQuery(dictTerms), translated: true, via: 'dict', display: dictTerms.join(' / '), terms: dictTerms };
+  // 与小程序文献速递共用离线中文扩展词表（覆盖疾病、药物、症状、研究类型、人群等），
+  // 不依赖 AI/API Key；避免网页端默认游客配置下中文检索直接报错。
+  const zh = literatureZh.buildExpandedQuery(kw);
+  if (zh && zh.ok && zh.core) {
+    const matched = zh.matched || [];
+    const display = matched.length
+      ? matched.map((m) => m.zh + ' → ' + m.en.join(' / ')).join('；')
+      : (zh.freeAscii || []).join(' / ');
+    const terms = [];
+    matched.forEach((m) => (m.en || []).forEach((t) => { if (terms.indexOf(t) < 0) terms.push(t); }));
+    (zh.freeAscii || []).forEach((t) => { if (terms.indexOf(t) < 0) terms.push(t); });
+    return { query: zh.core, translated: true, via: 'dict', display: display, terms: terms, note: zh.note || '' };
   }
   if (canTranslate(settings)) {
     let aiTerms = [];
@@ -215,7 +225,7 @@ export async function resolveSearchQuery(keyword, settings) {
       return { query: buildEnglishQuery(aiTerms), translated: true, via: 'ai', display: aiTerms.join(' / '), terms: aiTerms };
     }
   }
-  throw new Error('PubMed 不收录中文关键词（直接检索会忽略中文，只按日期返回与关键词无关的文献）。请改用英文关键词（如 diabetes / diabetic ketoacidosis），或先在「我的 → 设置」配置 AI 模型后重试，让应用自动把中文关键词译成英文再检索');
+  throw new Error('PubMed 不收录中文关键词，且本地医学词表暂未识别「' + kw + '」。请换用常见医学名词（如 冠心病、糖尿病肾病）或英文关键词，或先在「我的 → 设置」配置 AI 模型后重试，让应用自动把中文关键词译成英文再检索');
 }
 
 export function queryNoteOf(resolved) {

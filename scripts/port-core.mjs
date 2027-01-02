@@ -32,6 +32,7 @@ const UTILS = [
   'page-images.js',
   'quiz.js',
   'pubmed.js',
+  'literature-zh.js',
   'literature.js',
   'journal-rank.js',
   'literature-oa.js',

@@ -1,3 +1,5 @@
+import __mod0_literature_zh from './literature-zh.js';
+
 // utils/pubmed.js：NCBI PubMed E-utilities 官方 API 封装（文献速递用）
 // 参考 GitHub 高星项目 pubmed-search-mcp / pubmed-stream / eutils-mcp-server 的主流做法。
 // 全部为只读查询，无需 API Key；仅做 ESearch(找 PMID) + ESummary(取题录) 两步。
@@ -6,6 +8,7 @@
 const BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
 const TOOL = 'med-cabin';
 const EMAIL = 'medcabin@local';
+const literatureZh = __mod0_literature_zh;
 
 function httpGet(url, timeout) {
   return new Promise(function (resolve, reject) {
@@ -34,24 +37,69 @@ function httpGet(url, timeout) {
   });
 }
 
-// 今天日期的 PubMed 日期过滤串：近 N 天
-function daysFilter(n) {
-  var d = new Date(Date.now() - (n || 7) * 24 * 3600 * 1000);
+function formatDate(d) {
   var y = d.getFullYear();
   var m = ('0' + (d.getMonth() + 1)).slice(-2);
   var day = ('0' + d.getDate()).slice(-2);
-  return y + '/' + m + '/' + day + '[PDAT]';
+  return y + '/' + m + '/' + day;
 }
 
-// 把用户输入的关键词整理成 PubMed 查询；默认按近 30 天出版、不限学科
-function buildQuery(keyword, days) {
+// 近 N 天的 PubMed 日期范围过滤串（起止日期区间，单日写法只会命中那一天）
+function daysFilter(n) {
+  var now = new Date();
+  var start = new Date(now.getTime() - (n || 7) * 24 * 3600 * 1000);
+  return formatDate(start) + ':' + formatDate(now) + '[PDAT]';
+}
+
+// 把用户输入的关键词整理成 PubMed 查询，并返回中文扩展说明（供页面提示）
+// 默认按近 30 天出版、不限学科；中文关键词会离线转成英文/医学等价词查询
+function buildQueryInfo(keyword, days) {
   var q = String(keyword || '').trim();
-  if (!q) return '';
-  // 已是 PubMed 语法（含 [Title] / AND / OR / 引号）则原样使用；否则按关键词模糊匹配
-  if (/\[[A-Za-z]+\]/.test(q) || /\b(AND|OR|NOT)\b/i.test(q) || q.indexOf('"') >= 0) {
-    return q + ' AND ' + daysFilter(days || 30) + '[PDAT]';
+  var dateTail = ' AND ' + daysFilter(days || 30);
+  if (!q) {
+    return { query: '', mode: 'empty', matched: [], freeAscii: [], unmatched: [], note: '', error: '' };
   }
-  return q + '[Title/Abstract] AND ' + daysFilter(days || 30) + '[PDAT]';
+  // 已是 PubMed 语法（含 [Title] / AND / OR / 引号）则原样使用；否则按关键词模糊匹配
+  if (/\[[A-Za-z][A-Za-z0-9_/ ]*\]/.test(q) || /\b(AND|OR|NOT)\b/i.test(q) || q.indexOf('"') >= 0) {
+    return { query: q + dateTail, mode: 'advanced', matched: [], freeAscii: [], unmatched: [], note: '', error: '' };
+  }
+  if (literatureZh.hasChinese(q)) {
+    var zh = literatureZh.buildExpandedQuery(q);
+    if (!zh.ok) {
+      return {
+        query: '',
+        mode: 'zh',
+        matched: [],
+        freeAscii: [],
+        unmatched: zh.unmatched,
+        note: '',
+        error: zh.error,
+      };
+    }
+    return {
+      query: zh.core + dateTail,
+      mode: 'zh',
+      matched: zh.matched,
+      freeAscii: zh.freeAscii,
+      unmatched: zh.unmatched,
+      note: zh.note,
+      error: '',
+    };
+  }
+  return {
+    query: q + '[Title/Abstract]' + dateTail,
+    mode: 'en',
+    matched: [],
+    freeAscii: [],
+    unmatched: [],
+    note: '',
+    error: '',
+  };
+}
+
+// 兼容旧调用：只返回查询串
+function buildQuery(keyword, days) {
+  return buildQueryInfo(keyword, days).query;
 }
 
 // ESearch：返回 PMID 数组
@@ -101,9 +149,9 @@ function fetchRecent(options) {
   var keyword = (options && options.keyword) || '';
   var days = (options && options.days) || 30;
   var retMax = (options && options.retMax) || 10;
-  var query = buildQuery(keyword, days);
-  if (!query) return Promise.reject(new Error('请输入关键词'));
-  return searchPmids(query, retMax).then(function (ids) {
+  var info = buildQueryInfo(keyword, days);
+  if (!info.query) return Promise.reject(new Error(info.error || '请输入关键词'));
+  return searchPmids(info.query, retMax).then(function (ids) {
     if (!ids.length) return [];
     return summarize(ids);
   });
@@ -112,5 +160,6 @@ function fetchRecent(options) {
 export default {
   BASE: BASE,
   buildQuery: buildQuery,
+  buildQueryInfo: buildQueryInfo,
   fetchRecent: fetchRecent,
 };
