@@ -87,6 +87,7 @@
           <text class="verdict-ans">正确答案：{{ letters[question.answerIndex] }}. {{ question.options[question.answerIndex] }}</text>
         </view>
         <view v-if="question.explanation" class="explain-text">解析：{{ question.explanation }}</view>
+        <view v-else-if="question.source === 'qbank'" class="explain-empty">原书未提供解析，正确答案已在上方标出。</view>
 
         <!-- 原文引用块 -->
         <view v-if="pageImageUrl || question.pointContent" class="quote-block">
@@ -525,6 +526,7 @@ onUnmounted(() => {
 .verdict.wrong { color: #d64545; }
 .verdict-ans { display: block; font-size: 26rpx; font-weight: 500; color: #1f2329; margin-top: 8rpx; }
 .explain-text { margin-top: 14rpx; font-size: 28rpx; line-height: 1.6; }
+.explain-empty { margin-top: 14rpx; font-size: 26rpx; line-height: 1.6; color: #8a9491; }
 .quote-block { margin-top: 18rpx; background: #fafbff; border: 1rpx solid #e8eaf6; border-radius: 18rpx; padding: 16rpx 18rpx; }
 .quote-title { font-size: 24rpx; color: #6b7280; font-weight: 600; margin-bottom: 10rpx; }
 .quote-img { width: 100%; border-radius: 12rpx; }

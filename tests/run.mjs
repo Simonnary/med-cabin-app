@@ -335,6 +335,27 @@ check('战绩记录一局', () => {
   assert.equal(s.roundsPlayed, before + 1);
   assert.ok(s.bestStreak >= 5);
 });
+await checkAsync('云端预生成结构化原题保留 chapterName 与空解析', async () => {
+  const raw = {
+    bank: 'qbank', source: 'qbank', bookId: 'qb_3c9ff7e239', docId: 'qb_3c9ff7e239',
+    bookName: '内科学学习指导与习题集 第3版', shortName: '内科学', subjectName: '内科学', subjectId: 'qbank_qb_3c9ff7e239',
+    pageSet: '', page: null, question: '下列疾病典型表现为限制性通气功能障碍的是',
+    options: ['慢阻肺', '哮喘', '支气管炎', '弥漫性泛细支气管炎', '特发性肺纤维化'], answerIndex: 4,
+    explanation: '', pointTitle: '第1章 总论', chapterName: '第1章 总论', pointContent: '', questionType: 'A1', structured: true,
+  };
+  const items = [1, 2, 3, 4].map((i) => Object.assign({}, raw, { id: 'qz_s_test_' + i }));
+  store.write('med_quiz_prebuilt_v1', { textbook: { items: [], recent: [] }, qbank: { items: items, recent: [] } });
+  try {
+    const q = await quiz.askOneFromBank({}, 'qbank');
+    assert.equal(q.id, 'qz_s_test_1');
+    assert.equal(q.chapterName, '第1章 总论');
+    assert.equal(q.pointTitle, '第1章 总论');
+    assert.equal(q.explanation, '');
+    assert.equal(q.prebuilt, true);
+  } finally {
+    store.write('med_quiz_prebuilt_v1', { textbook: { items: [], recent: [] }, qbank: { items: [], recent: [] } });
+  }
+});
 check('章节题库：11 学科 / 22 章节 / 66 道原创题，按章节取题与随机抽题', () => {
   const outline = quiz.getChapterOutline();
   assert.equal(outline.length, 11);
@@ -418,6 +439,8 @@ await checkAsync('章节题库 / 全局搜索页面与入口接线', async () =>
   assert.ok(quizSrc.includes('quiz.randomChapterQuestions(chapterSubjectId.value, chapterId.value, 50)'));
   assert.ok(quizSrc.includes("source.value === 'chapter'") && quizSrc.includes('goChapterBank'));
   assert.ok(quizSrc.includes("chapterName: q.chapterName || ''"));
+  assert.ok(quizSrc.includes('question.chapterName') && quizSrc.includes('w.chapterName || w.pointTitle'));
+  assert.ok(quizSrc.includes('原书未提供解析，正确答案已在上方标出。') && quizSrc.includes('explain-empty'));
   assert.ok(quizSrc.includes("studyActivity.record('quiz', { correct: isCorrect })") && quizSrc.includes("studyActivity.record('quizRound')"));
   const bankSrc = read('pages/quiz-bank/quiz-bank.vue');
   assert.ok(bankSrc.includes('quiz.getChapterOutline()') && bankSrc.includes('source=chapter'));

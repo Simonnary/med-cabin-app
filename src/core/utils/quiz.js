@@ -204,6 +204,7 @@ function normalizePrebuiltQuestion(raw, kind) {
     subjectId: raw.subjectId || (kind === 'qbank' ? 'qbank_' : 'cloudkb_') + bookId,
     subjectName: raw.subjectName || raw.shortName || bookName,
     pointTitle: raw.pointTitle || bookName,
+    chapterName: raw.chapterName || raw.chapter || '',
     bookName: bookName,
     pointContent: raw.pointContent || '',
     source: kind,
