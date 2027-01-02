@@ -1,7 +1,7 @@
 {
   "name": "med-cabin-desktop",
   "productName": "MED小屋",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "private": true,
   "description": "MED小屋 APP 桌面端（Electron 壳：知识库问答 / 刷题 / 文献速递）",
   "main": "main.js",
